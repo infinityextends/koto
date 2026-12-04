@@ -279,9 +279,9 @@ export function PlaceVaultDrawer({
             <button
               type="button"
               onClick={onOpenIngest}
-              className="inline-flex items-center gap-1 rounded-full bg-[#C96442] px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#B55434]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#C96442] px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#B55434]"
             >
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               Quick Ingest
             </button>
           )}

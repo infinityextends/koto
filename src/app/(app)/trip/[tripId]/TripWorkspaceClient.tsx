@@ -133,8 +133,8 @@ export function TripWorkspaceClient({
   // Resizable & collapsible workspace panes (persisted in localStorage)
   const [tripRailCollapsed, setTripRailCollapsed] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
-  const [leftRailWidth, setLeftRailWidth] = useState(248);
-  const [rightPanelWidth, setRightPanelWidth] = useState(600);
+  const [leftRailWidth, setLeftRailWidth] = useState(224);
+  const [rightPanelWidth, setRightPanelWidth] = useState(560);
   const [vaultSplitRatio, setVaultSplitRatio] = useState(0.48);
   const [rightSplitMode, setRightSplitMode] = useState(true);
 
@@ -153,7 +153,7 @@ export function TripWorkspaceClient({
           const v = Number(savedRight);
           if (Number.isFinite(v)) setRightPanelWidth(Math.min(880, Math.max(320, v)));
         } else if (window.innerWidth >= 1440) {
-          setRightPanelWidth(620);
+          setRightPanelWidth(560);
         } else if (window.innerWidth < 1280) {
           setRightPanelWidth(380);
           setRightSplitMode(false);
@@ -1193,7 +1193,7 @@ export function TripWorkspaceClient({
           )}
 
           {/* Center Stage: Overview or Focused Day Timeline Studio */}
-          <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 pb-24 lg:pb-8">
+          <main className="min-w-0 flex-1 overflow-y-auto px-3 py-5 sm:px-5 lg:px-6 pb-24 lg:pb-8">
             <div className="mx-auto max-w-3xl">
               {activeDay ? (
                 <DayTimeline

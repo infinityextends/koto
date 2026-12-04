@@ -69,16 +69,22 @@ export function TripHierarchy({
                   {dateLabel}
                 </span>
               ) : null}
-              <span className="inline-flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-[#8C887E]" strokeWidth={1.5} />
-                <span className="font-tabular">
-                  {trip.destinations.length}
-                </span>{" "}
-                {trip.destinations.length === 1 ? "City" : "Cities"} ·{" "}
-                <span className="font-tabular">{totalDays}</span>{" "}
-                {totalDays === 1 ? "Day" : "Days"} ·{" "}
-                <span className="font-tabular">{trip.place_blocks.length}</span>{" "}
-                {trip.place_blocks.length === 1 ? "Block" : "Blocks"}
+              <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[#8C887E]" strokeWidth={1.5} />
+                <span className="whitespace-nowrap">
+                  <span className="font-tabular">{trip.destinations.length}</span>{" "}
+                  {trip.destinations.length === 1 ? "City" : "Cities"}
+                </span>
+                <span>·</span>
+                <span className="whitespace-nowrap">
+                  <span className="font-tabular">{totalDays}</span>{" "}
+                  {totalDays === 1 ? "Day" : "Days"}
+                </span>
+                <span>·</span>
+                <span className="whitespace-nowrap">
+                  <span className="font-tabular">{trip.place_blocks.length}</span>{" "}
+                  {trip.place_blocks.length === 1 ? "Block" : "Blocks"}
+                </span>
               </span>
             </div>
           </div>

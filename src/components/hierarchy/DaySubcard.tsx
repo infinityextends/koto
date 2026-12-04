@@ -33,16 +33,16 @@ export function DaySubcard({
           : "border-[#E8E4DA] bg-[#FFFFFF] hover:border-[#C9C3B5]"
       )}
     >
-      <div className="flex items-start justify-between gap-3 p-3.5">
+      <div className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
         <button
           type="button"
           onClick={() => onSelectDay(day.id)}
           className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96442] rounded-lg"
         >
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className={cn(
-                "font-tabular inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+                "font-tabular inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium",
                 isSelected
                   ? "bg-[#F9EAE4] text-[#B55434]"
                   : "bg-[#F7F5EF] text-[#5C5952]"
@@ -51,16 +51,16 @@ export function DaySubcard({
               Day {day.day_number}
             </span>
             {dateLabel ? (
-              <span className="text-xs text-[#8C887E]">{dateLabel}</span>
+              <span className="whitespace-nowrap text-xs text-[#8C887E]">{dateLabel}</span>
             ) : null}
             <span className="text-xs text-[#8C887E]">·</span>
-            <span className="font-tabular text-xs text-[#5C5952]">
+            <span className="font-tabular whitespace-nowrap text-xs text-[#5C5952]">
               {stopCount} {stopCount === 1 ? "Stop" : "Stops"}
             </span>
             {distanceLabel ? (
               <>
                 <span className="text-xs text-[#8C887E]">·</span>
-                <span className="font-tabular text-xs text-[#5C5952]">
+                <span className="font-tabular whitespace-nowrap text-xs text-[#5C5952]">
                   {distanceLabel}
                 </span>
               </>
