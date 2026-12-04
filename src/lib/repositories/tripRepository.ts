@@ -157,20 +157,26 @@ export async function createTrip(
     default_currency?: string;
   }
 ): Promise<TripRow> {
+  const id = crypto.randomUUID();
+  const { error: insertError } = await supabase.from("trips").insert({
+    id,
+    owner_id: ownerId,
+    title: input.title,
+    subtitle: input.subtitle ?? null,
+    country_code: input.country_code ?? null,
+    cover_emoji: input.cover_emoji ?? "✦",
+    cover_color: input.cover_color ?? "#EFECE6",
+    start_date: input.start_date ?? null,
+    end_date: input.end_date ?? null,
+    default_currency: input.default_currency ?? "USD",
+  });
+
+  if (insertError) throw new Error(insertError.message);
+
   const { data, error } = await supabase
     .from("trips")
-    .insert({
-      owner_id: ownerId,
-      title: input.title,
-      subtitle: input.subtitle ?? null,
-      country_code: input.country_code ?? null,
-      cover_emoji: input.cover_emoji ?? "✦",
-      cover_color: input.cover_color ?? "#EFECE6",
-      start_date: input.start_date ?? null,
-      end_date: input.end_date ?? null,
-      default_currency: input.default_currency ?? "JPY",
-    })
     .select("*")
+    .eq("id", id)
     .single();
 
   if (error) throw new Error(error.message);

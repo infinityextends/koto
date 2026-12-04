@@ -28,9 +28,12 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Pencil,
+  Plus,
   Printer,
   Share2,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import type {
@@ -50,6 +53,7 @@ import {
   sortBySortKey,
 } from "@/lib/domain/timelineEngine";
 import { exportTripToMarkdown } from "@/lib/domain/exportEngine";
+import { WORLD_CURRENCIES } from "@/lib/domain/currencies";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useHistoryStore } from "@/stores/historyStore";
 import { BreadcrumbNav, TripHierarchy } from "@/components/hierarchy";
@@ -62,6 +66,7 @@ import { PlaceVaultDrawer } from "@/components/vault/PlaceVaultDrawer";
 import { QuickIngestBar } from "@/components/vault/QuickIngestBar";
 import { BlockEditorModal } from "@/components/vault/BlockEditorModal";
 import { DynamicItineraryMap } from "@/components/map/DynamicItineraryMap";
+import { Button, Dialog, Input, Select, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/Toast";
 
 function triggerDownload(filename: string, content: string, mime: string) {
@@ -129,6 +134,27 @@ export function TripWorkspaceClient({
   const [editingBlock, setEditingBlock] = useState<PlaceBlock | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+
+  // Edit Trip / City / Day modal state
+  const [tripEditOpen, setTripEditOpen] = useState(false);
+  const [tripSaving, setTripSaving] = useState(false);
+  const [tripTitleDraft, setTripTitleDraft] = useState(trip.title);
+  const [tripSubtitleDraft, setTripSubtitleDraft] = useState(trip.subtitle ?? "");
+  const [tripEmojiDraft, setTripEmojiDraft] = useState(trip.cover_emoji || "✦");
+  const [tripCountryDraft, setTripCountryDraft] = useState(trip.country_code ?? "");
+  const [tripCurrencyDraft, setTripCurrencyDraft] = useState(trip.default_currency || "USD");
+  const [tripStartDraft, setTripStartDraft] = useState(trip.start_date ?? "");
+  const [tripEndDraft, setTripEndDraft] = useState(trip.end_date ?? "");
+
+  const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [editingCityId, setEditingCityId] = useState<string | null>(null);
+  const [cityNameDraft, setCityNameDraft] = useState("");
+  const [cityRegionDraft, setCityRegionDraft] = useState("");
+  const [cityNotesDraft, setCityNotesDraft] = useState("");
+  const [cityTransitDraft, setCityTransitDraft] = useState("");
+  const [cityStartDraft, setCityStartDraft] = useState("");
+  const [cityEndDraft, setCityEndDraft] = useState("");
+  const [citySaving, setCitySaving] = useState(false);
 
   // Resizable & collapsible workspace panes (persisted in localStorage)
   const [tripRailCollapsed, setTripRailCollapsed] = useState(false);
@@ -987,6 +1013,206 @@ export function TripWorkspaceClient({
     setExportOpen(false);
   };
 
+  const openTripEdit = () => {
+    setTripTitleDraft(trip.title);
+    setTripSubtitleDraft(trip.subtitle ?? "");
+    setTripEmojiDraft(trip.cover_emoji || "✦");
+    setTripCountryDraft(trip.country_code ?? "");
+    setTripCurrencyDraft(trip.default_currency || "USD");
+    setTripStartDraft(trip.start_date ?? "");
+    setTripEndDraft(trip.end_date ?? "");
+    setTripEditOpen(true);
+  };
+
+  const handleSaveTripDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tripTitleDraft.trim()) return;
+    setTripSaving(true);
+    try {
+      const res = await fetch(`/api/trips/${encodeURIComponent(trip.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: tripTitleDraft.trim(),
+          subtitle: tripSubtitleDraft.trim() || null,
+          cover_emoji: tripEmojiDraft.trim() || "✦",
+          country_code: tripCountryDraft.trim().toUpperCase() || null,
+          default_currency: tripCurrencyDraft || "USD",
+          start_date: tripStartDraft || null,
+          end_date: tripEndDraft || null,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to update trip");
+      const json = (await res.json()) as { trip: TripWithTree };
+      updateTripCache((prev) => ({
+        ...prev,
+        ...json.trip,
+      }));
+      setTripEditOpen(false);
+      toast({ title: "Trip details updated", variant: "success" });
+    } catch {
+      toast({ title: "Could not update trip", variant: "error" });
+    } finally {
+      setTripSaving(false);
+    }
+  };
+
+  const openAddCity = () => {
+    setEditingCityId(null);
+    setCityNameDraft("");
+    setCityRegionDraft("");
+    setCityNotesDraft("");
+    setCityTransitDraft("");
+    setCityStartDraft("");
+    setCityEndDraft("");
+    setCityModalOpen(true);
+  };
+
+  const openEditCity = (destId: string) => {
+    const dest = trip.destinations.find((d) => d.id === destId);
+    if (!dest) return;
+    setEditingCityId(dest.id);
+    setCityNameDraft(dest.name);
+    setCityRegionDraft(dest.region ?? "");
+    setCityNotesDraft(dest.notes ?? "");
+    setCityTransitDraft(dest.arrival_transit_summary ?? "");
+    setCityStartDraft(dest.start_date ?? "");
+    setCityEndDraft(dest.end_date ?? "");
+    setCityModalOpen(true);
+  };
+
+  const handleSaveCity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cityNameDraft.trim()) return;
+    setCitySaving(true);
+    try {
+      if (editingCityId) {
+        const res = await fetch(
+          `/api/destinations/${encodeURIComponent(editingCityId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: cityNameDraft.trim(),
+              region: cityRegionDraft.trim() || null,
+              notes: cityNotesDraft.trim() || null,
+              arrival_transit_summary: cityTransitDraft.trim() || null,
+              start_date: cityStartDraft || null,
+              end_date: cityEndDraft || null,
+            }),
+          }
+        );
+        if (!res.ok) throw new Error("Failed to update city");
+        const json = (await res.json()) as {
+          destination: TripWithTree["destinations"][number];
+        };
+        updateTripCache((prev) => ({
+          ...prev,
+          destinations: prev.destinations.map((d) =>
+            d.id === editingCityId ? { ...d, ...json.destination } : d
+          ),
+        }));
+        toast({ title: "City updated", variant: "success" });
+      } else {
+        const lastKey =
+          trip.destinations[trip.destinations.length - 1]?.sort_key ?? null;
+        const sortKey = generateSortKeyBetween(lastKey, null);
+        const res = await fetch("/api/destinations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            trip_id: trip.id,
+            name: cityNameDraft.trim(),
+            region: cityRegionDraft.trim() || null,
+            notes: cityNotesDraft.trim() || null,
+            arrival_transit_summary: cityTransitDraft.trim() || null,
+            start_date: cityStartDraft || null,
+            end_date: cityEndDraft || null,
+            sort_key: sortKey,
+          }),
+        });
+        if (!res.ok) throw new Error("Failed to add city");
+        const json = (await res.json()) as {
+          destination: TripWithTree["destinations"][number];
+        };
+        const newDest = { ...json.destination, days: [] };
+        updateTripCache((prev) => ({
+          ...prev,
+          destinations: [...prev.destinations, newDest],
+        }));
+        expandCities([...trip.destinations.map((d) => d.id), newDest.id]);
+        toast({ title: `Added ${newDest.name}`, variant: "success" });
+      }
+      setCityModalOpen(false);
+    } catch {
+      toast({ title: "Could not save city", variant: "error" });
+    } finally {
+      setCitySaving(false);
+    }
+  };
+
+  const handleDeleteCity = async (destId: string) => {
+    try {
+      const res = await fetch(
+        `/api/destinations/${encodeURIComponent(destId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) throw new Error("Failed to delete city");
+      updateTripCache((prev) => ({
+        ...prev,
+        destinations: prev.destinations.filter((d) => d.id !== destId),
+      }));
+      if (activeDestination?.id === destId) {
+        setActiveDayId(null);
+      }
+      setCityModalOpen(false);
+      toast({ title: "City removed", variant: "success" });
+    } catch {
+      toast({ title: "Could not remove city", variant: "error" });
+    }
+  };
+
+  const handleAddDay = async (destId: string) => {
+    const dest = trip.destinations.find((d) => d.id === destId);
+    if (!dest) return;
+    const allDays = trip.destinations.flatMap((d) => d.days);
+    const nextDayNum =
+      allDays.reduce((max, d) => Math.max(max, d.day_number), 0) + 1;
+    const lastKey = dest.days[dest.days.length - 1]?.sort_key ?? null;
+    const sortKey = generateSortKeyBetween(lastKey, null);
+
+    try {
+      const res = await fetch("/api/days", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trip_id: trip.id,
+          destination_id: destId,
+          day_number: nextDayNum,
+          title: `Day ${nextDayNum} in ${dest.name}`,
+          sort_key: sortKey,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to add day");
+      const json = (await res.json()) as { day: DayWithTimeline };
+      const newDay: DayWithTimeline = {
+        ...json.day,
+        items: [],
+        transit_segments: [],
+      };
+      updateTripCache((prev) => ({
+        ...prev,
+        destinations: prev.destinations.map((d) =>
+          d.id === destId ? { ...d, days: [...d.days, newDay] } : d
+        ),
+      }));
+      setActiveDayId(newDay.id);
+      toast({ title: `Added Day ${nextDayNum}`, variant: "success" });
+    } catch {
+      toast({ title: "Could not add day", variant: "error" });
+    }
+  };
+
   return (
     <DndContext
       sensors={sensors}
@@ -1082,6 +1308,18 @@ export function TripWorkspaceClient({
               )}
             </div>
 
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={openTripEdit}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+                title="Edit trip title, dates & currency"
+              >
+                <Pencil className="h-3.5 w-3.5 text-[#5C5952]" strokeWidth={1.5} />
+                <span className="hidden sm:inline">Edit Trip</span>
+              </button>
+            )}
+
             {isOwner && (
               <button
                 type="button"
@@ -1136,18 +1374,42 @@ export function TripWorkspaceClient({
                   const isExp = expandedCityIds[dest.id] ?? true;
                   return (
                     <div key={dest.id} className="space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => toggleCityExpanded(dest.id)}
-                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#1F1E1C] hover:bg-[#EFECE3]"
-                      >
-                        <span className="truncate">{dest.name}</span>
-                        {isExp ? (
-                          <ChevronDown className="h-3.5 w-3.5 text-[#8C887E]" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5 text-[#8C887E]" />
+                      <div className="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-[#EFECE3]">
+                        <button
+                          type="button"
+                          onClick={() => toggleCityExpanded(dest.id)}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-semibold text-[#1F1E1C]"
+                        >
+                          {isExp ? (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8C887E]" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8C887E]" />
+                          )}
+                          <span className="truncate">{dest.name}</span>
+                        </button>
+                        {!readOnly && (
+                          <div className="flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
+                            <button
+                              type="button"
+                              onClick={() => openEditCity(dest.id)}
+                              title={`Edit ${dest.name}`}
+                              aria-label={`Edit ${dest.name}`}
+                              className="rounded p-1 text-[#8C887E] hover:bg-[#FFFFFF] hover:text-[#1F1E1C]"
+                            >
+                              <Pencil className="h-3 w-3" strokeWidth={1.5} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleAddDay(dest.id)}
+                              title={`Add day to ${dest.name}`}
+                              aria-label={`Add day to ${dest.name}`}
+                              className="rounded p-1 text-[#8C887E] hover:bg-[#FFFFFF] hover:text-[#C96442]"
+                            >
+                              <Plus className="h-3 w-3" strokeWidth={1.5} />
+                            </button>
+                          </div>
                         )}
-                      </button>
+                      </div>
 
                       {isExp && (
                         <div className="ml-2.5 space-y-0.5 border-l border-[#DDD8CC] pl-2.5">
@@ -1178,6 +1440,17 @@ export function TripWorkspaceClient({
                     </div>
                   );
                 })}
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={openAddCity}
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#DDD8CC] px-3 py-2 text-xs font-medium text-[#5C5952] transition-colors hover:border-[#C96442] hover:bg-[#FFFFFF] hover:text-[#C96442]"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    Add City / Destination
+                  </button>
+                )}
               </div>
             </aside>
               <div
@@ -1223,12 +1496,37 @@ export function TripWorkspaceClient({
                   onOpenIngest={() => setIngestOpen(true)}
                 />
               ) : (
-                <TripHierarchy
-                  trip={trip}
-                  selectedDayId={activeDayId}
-                  onSelectDay={(id) => setActiveDayId(id)}
-                  readOnly={readOnly}
-                />
+                <div className="space-y-4">
+                  <TripHierarchy
+                    trip={trip}
+                    selectedDayId={activeDayId}
+                    onSelectDay={(id) => setActiveDayId(id)}
+                    readOnly={readOnly}
+                  />
+                  {!readOnly && (
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[#DDD8CC] bg-[#F7F5EF] p-4">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={openAddCity}
+                        iconLeft={<Plus className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                      >
+                        Add City / Destination
+                      </Button>
+                      {trip.destinations.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void handleAddDay(trip.destinations[0].id)}
+                          iconLeft={<Plus className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                        >
+                          Add Day to {trip.destinations[0].name}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </main>
@@ -1560,6 +1858,163 @@ export function TripWorkspaceClient({
           onOpenChange={setShareOpen}
           isOwner={isOwner}
         />
+      )}
+
+      {/* Edit Trip Details Modal */}
+      {!readOnly && (
+        <Dialog
+          open={tripEditOpen}
+          onOpenChange={setTripEditOpen}
+          title="Edit trip details"
+          description="Update your trip title, subtitle, country, dates, or default currency."
+        >
+          <form onSubmit={handleSaveTripDetails} className="space-y-4">
+            <Input
+              label="Trip title"
+              required
+              value={tripTitleDraft}
+              onChange={(e) => setTripTitleDraft(e.target.value)}
+            />
+            <Input
+              label="Subtitle (optional)"
+              value={tripSubtitleDraft}
+              onChange={(e) => setTripSubtitleDraft(e.target.value)}
+            />
+            <div className="grid grid-cols-3 gap-3">
+              <Input
+                label="Emoji"
+                value={tripEmojiDraft}
+                onChange={(e) => setTripEmojiDraft(e.target.value)}
+                maxLength={4}
+              />
+              <Input
+                label="Country code"
+                value={tripCountryDraft}
+                onChange={(e) => setTripCountryDraft(e.target.value)}
+                maxLength={4}
+              />
+              <Select
+                label="Currency"
+                value={tripCurrencyDraft}
+                onChange={(e) => setTripCurrencyDraft(e.target.value)}
+              >
+                {WORLD_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Start date"
+                type="date"
+                value={tripStartDraft}
+                onChange={(e) => setTripStartDraft(e.target.value)}
+              />
+              <Input
+                label="End date"
+                type="date"
+                value={tripEndDraft}
+                onChange={(e) => setTripEndDraft(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setTripEditOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" loading={tripSaving}>
+                Save Changes
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {/* Add / Edit City Modal */}
+      {!readOnly && (
+        <Dialog
+          open={cityModalOpen}
+          onOpenChange={setCityModalOpen}
+          title={editingCityId ? "Edit city / destination" : "Add city / destination"}
+          description="Organize your trip into cities or regions, then add days inside each."
+        >
+          <form onSubmit={handleSaveCity} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                label="City / Destination name"
+                required
+                placeholder="e.g. Ujjain, Tokyo, Paris"
+                value={cityNameDraft}
+                onChange={(e) => setCityNameDraft(e.target.value)}
+              />
+              <Input
+                label="Region / State (optional)"
+                placeholder="e.g. Madhya Pradesh, Kanto"
+                value={cityRegionDraft}
+                onChange={(e) => setCityRegionDraft(e.target.value)}
+              />
+            </div>
+            <Input
+              label="Arrival transit summary (optional)"
+              placeholder="e.g. Train from Indore · 1h 15m"
+              value={cityTransitDraft}
+              onChange={(e) => setCityTransitDraft(e.target.value)}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Start date"
+                type="date"
+                value={cityStartDraft}
+                onChange={(e) => setCityStartDraft(e.target.value)}
+              />
+              <Input
+                label="End date"
+                type="date"
+                value={cityEndDraft}
+                onChange={(e) => setCityEndDraft(e.target.value)}
+              />
+            </div>
+            <Textarea
+              label="Notes (optional)"
+              rows={2}
+              placeholder="Base neighborhood, check-in notes..."
+              value={cityNotesDraft}
+              onChange={(e) => setCityNotesDraft(e.target.value)}
+            />
+            <div className="flex items-center justify-between gap-2 pt-2">
+              {editingCityId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void handleDeleteCity(editingCityId)}
+                  className="text-[#A63A26] hover:bg-[#FDF0ED] hover:text-[#A63A26]"
+                  iconLeft={<Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />}
+                >
+                  Delete City
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setCityModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" loading={citySaving}>
+                  {editingCityId ? "Save City" : "Add City"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </Dialog>
       )}
     </DndContext>
   );

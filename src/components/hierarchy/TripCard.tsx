@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Calendar, MapPin, Trash2 } from "lucide-react";
+import { ArrowUpRight, Calendar, MapPin, Pencil, Trash2 } from "lucide-react";
 import type { TripCardProps } from "@/types/contracts";
 import type { TripWithTree } from "@/types/domain";
 import { Card } from "@/components/ui/Card";
@@ -20,6 +20,7 @@ export function TripCard({
   cityCount,
   budgetSummary,
   onOpen,
+  onEdit,
   onDelete,
 }: TripCardProps) {
   const treeTrip = isTripWithTree(trip) ? trip : null;
@@ -45,11 +46,25 @@ export function TripCard({
             {trip.cover_emoji || "✦"}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {trip.country_code ? (
               <Badge variant="subtle" className="font-tabular uppercase">
                 {trip.country_code}
               </Badge>
+            ) : null}
+            {onEdit ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(trip.id);
+                }}
+                aria-label={`Edit ${trip.title}`}
+                title="Edit trip details"
+                className="rounded-[10px] p-1.5 text-[#8C887E] transition-all hover:bg-[#EFECE3] hover:text-[#1F1E1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96442]"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
             ) : null}
             {onDelete ? (
               <button
@@ -59,9 +74,10 @@ export function TripCard({
                   onDelete(trip.id);
                 }}
                 aria-label={`Delete ${trip.title}`}
-                className="rounded-[10px] p-1.5 text-[#8C887E] opacity-0 transition-all hover:bg-[#FDF0ED] hover:text-[#A63A26] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96442]"
+                title="Delete trip"
+                className="rounded-[10px] p-1.5 text-[#8C887E] transition-all hover:bg-[#FDF0ED] hover:text-[#A63A26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96442]"
               >
-                <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
               </button>
             ) : null}
           </div>

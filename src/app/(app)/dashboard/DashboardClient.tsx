@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Compass, Plus, Sparkles } from "lucide-react";
 import type { TripRow } from "@/types/database";
+import { WORLD_CURRENCIES } from "@/lib/domain/currencies";
 import { TripCard } from "@/components/hierarchy/TripCard";
 import {
   Button,
@@ -21,8 +22,9 @@ export function DashboardClient({
 }) {
   const router = useRouter();
   const [trips, setTrips] = useState<TripRow[]>(initialTrips);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingTrip, setEditingTrip] = useState<TripRow | null>(null);
+  const [savingTrip, setSavingTrip] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -31,7 +33,33 @@ export function DashboardClient({
   const [coverEmoji, setCoverEmoji] = useState("✦");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [defaultCurrency, setDefaultCurrency] = useState("JPY");
+  const [defaultCurrency, setDefaultCurrency] = useState("USD");
+
+  const openCreateModal = () => {
+    setEditingTrip(null);
+    setTitle("");
+    setSubtitle("");
+    setCountryCode("");
+    setCoverEmoji("✦");
+    setStartDate("");
+    setEndDate("");
+    setDefaultCurrency("USD");
+    setFormOpen(true);
+  };
+
+  const openEditModal = (tripId: string) => {
+    const target = trips.find((t) => t.id === tripId);
+    if (!target) return;
+    setEditingTrip(target);
+    setTitle(target.title);
+    setSubtitle(target.subtitle ?? "");
+    setCountryCode(target.country_code ?? "");
+    setCoverEmoji(target.cover_emoji || "✦");
+    setStartDate(target.start_date ?? "");
+    setEndDate(target.end_date ?? "");
+    setDefaultCurrency(target.default_currency || "USD");
+    setFormOpen(true);
+  };
 
   const handleSeedDemo = async () => {
     setSeeding(true);
@@ -67,48 +95,68 @@ export function DashboardClient({
     }
   };
 
-  const handleCreateTrip = async (e: React.FormEvent) => {
+  const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    setCreating(true);
+    setSavingTrip(true);
+    const payload = {
+      title: title.trim(),
+      subtitle: subtitle.trim() || null,
+      country_code: countryCode.trim().toUpperCase() || null,
+      cover_emoji: coverEmoji.trim() || "✦",
+      cover_color: editingTrip?.cover_color || "#EFECE6",
+      start_date: startDate || null,
+      end_date: endDate || null,
+      default_currency: defaultCurrency || "USD",
+    };
+
     try {
-      const res = await fetch("/api/trips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          subtitle: subtitle.trim() || null,
-          country_code: countryCode.trim().toUpperCase() || null,
-          cover_emoji: coverEmoji.trim() || "✦",
-          cover_color: "#EFECE6",
-          start_date: startDate || null,
-          end_date: endDate || null,
-          default_currency: defaultCurrency || "USD",
-        }),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error ?? "Failed to create trip");
+      if (editingTrip) {
+        const res = await fetch(
+          `/api/trips/${encodeURIComponent(editingTrip.id)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        );
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error ?? "Failed to update trip");
+        }
+        const data = (await res.json()) as { trip: TripRow };
+        setTrips((prev) =>
+          prev.map((t) => (t.id === data.trip.id ? data.trip : t))
+        );
+        setFormOpen(false);
+        setEditingTrip(null);
+        toast({ title: "Trip updated", variant: "success" });
+        router.refresh();
+      } else {
+        const res = await fetch("/api/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error ?? "Failed to create trip");
+        }
+        const data = (await res.json()) as { trip: TripRow };
+        setTrips((prev) => [data.trip, ...prev]);
+        setFormOpen(false);
+        toast({ title: "Trip created", variant: "success" });
+        router.push(`/trip/${data.trip.id}`);
       }
-      const data = (await res.json()) as { trip: TripRow };
-      setTrips((prev) => [data.trip, ...prev]);
-      setCreateOpen(false);
-      setTitle("");
-      setSubtitle("");
-      setCountryCode("");
-      setStartDate("");
-      setEndDate("");
-      toast({ title: "Trip created", variant: "success" });
-      router.push(`/trip/${data.trip.id}`);
     } catch (err) {
       toast({
-        title: "Could not create trip",
+        title: editingTrip ? "Could not update trip" : "Could not create trip",
         description:
           err instanceof Error ? err.message : "Please try again.",
         variant: "error",
       });
     } finally {
-      setCreating(false);
+      setSavingTrip(false);
     }
   };
 
@@ -147,7 +195,7 @@ export function DashboardClient({
             Explore with Demo Japan Trip
           </Button>
           <Button
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreateModal}
             iconLeft={<Plus className="h-4 w-4" strokeWidth={1.5} />}
           >
             New Trip
@@ -172,7 +220,7 @@ export function DashboardClient({
                 </Button>
                 <Button
                   variant="secondary"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={openCreateModal}
                   iconLeft={<Plus className="h-4 w-4" strokeWidth={1.5} />}
                 >
                   New Trip
@@ -187,6 +235,7 @@ export function DashboardClient({
                 key={trip.id}
                 trip={trip}
                 onOpen={(id) => router.push(`/trip/${id}`)}
+                onEdit={openEditModal}
                 onDelete={handleDeleteTrip}
               />
             ))}
@@ -195,23 +244,30 @@ export function DashboardClient({
       </div>
 
       <Dialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        title="Create a new trip"
-        description="Set the country or journey frame. You can add cities, days, and blocks next."
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditingTrip(null);
+        }}
+        title={editingTrip ? "Edit trip details" : "Create a new trip"}
+        description={
+          editingTrip
+            ? "Update your trip title, dates, country, or default currency."
+            : "Set the country or journey frame. You can add cities, days, and blocks next."
+        }
       >
-        <form onSubmit={handleCreateTrip} className="space-y-4">
+        <form onSubmit={handleSaveTrip} className="space-y-4">
           <Input
             label="Trip title"
             required
-            placeholder="e.g. Autumn in Japan"
+            placeholder="e.g. Autumn in Japan or Ujjain Pilgrimage"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
 
           <Input
             label="Subtitle (optional)"
-            placeholder="e.g. Architecture, ramen & cedar forests"
+            placeholder="e.g. Temples, local food & heritage walks"
             value={subtitle}
             onChange={(e) => setSubtitle(e.target.value)}
           />
@@ -225,7 +281,7 @@ export function DashboardClient({
             />
             <Input
               label="Country code"
-              placeholder="JP"
+              placeholder="IN, JP, US"
               value={countryCode}
               onChange={(e) => setCountryCode(e.target.value)}
               maxLength={4}
@@ -235,12 +291,11 @@ export function DashboardClient({
               value={defaultCurrency}
               onChange={(e) => setDefaultCurrency(e.target.value)}
             >
-              <option value="JPY">JPY</option>
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-              <option value="GBP">GBP</option>
-              <option value="KRW">KRW</option>
-              <option value="SGD">SGD</option>
+              {WORLD_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
             </Select>
           </div>
 
@@ -263,12 +318,15 @@ export function DashboardClient({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => {
+                setFormOpen(false);
+                setEditingTrip(null);
+              }}
             >
               Cancel
             </Button>
-            <Button type="submit" loading={creating}>
-              Create Trip
+            <Button type="submit" loading={savingTrip}>
+              {editingTrip ? "Save Changes" : "Create Trip"}
             </Button>
           </div>
         </form>

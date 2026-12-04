@@ -251,6 +251,7 @@ export interface TripCardProps {
   cityCount?: number;
   budgetSummary?: BudgetSummary;
   onOpen?: (tripId: string) => void;
+  onEdit?: (tripId: string) => void;
   onDelete?: (tripId: string) => void;
 }
 
