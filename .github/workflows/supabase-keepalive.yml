@@ -1,0 +1,30 @@
+name: Supabase Free Tier Keepalive
+
+on:
+  schedule:
+    # Ping every 5 days so Supabase Free Tier never auto-pauses (7-day inactivity threshold)
+    - cron: "0 9 */5 * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST health endpoint
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY not set in repository secrets; skipping."
+            exit 0
+          fi
+          status=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$SUPABASE_URL/rest/v1/trips?select=id&limit=1")
+          echo "Supabase keepalive HTTP status: $status"
+          if [ "$status" -ge 500 ]; then
+            echo "Supabase returned 5xx status"
+            exit 1
+          fi

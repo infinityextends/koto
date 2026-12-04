@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  /* Surfaces — Warm Alabaster & Editorial Paper */
+  --bg-canvas: #FAF9F5;
+  --bg-sidebar: #F4F2EC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F7F5EF;
+  --bg-surface-hover: #EFECE3;
+
+  /* Borders & Hairlines */
+  --border-subtle: #E8E4DA;
+  --border-default: #DDD8CC;
+  --border-strong: #C9C3B5;
+
+  /* Typography Ink — Warm Charcoal, Never Pure Black */
+  --ink-primary: #1F1E1C;
+  --ink-secondary: #5C5952;
+  --ink-muted: #8C887E;
+
+  /* Accents — Claude Terracotta & Clay */
+  --accent-primary: #C96442;
+  --accent-primary-hover: #B55434;
+  --accent-soft: #F9EAE4;
+
+  /* Category Soft Pastel Editorial Pills */
+  --cat-food-bg: #FDF0E6;      --cat-food-ink: #A34E24;
+  --cat-cafe-bg: #F6EFE6;      --cat-cafe-ink: #7A5230;
+  --cat-sight-bg: #EBF2EE;     --cat-sight-ink: #38664D;
+  --cat-stay-bg: #EEF0F7;      --cat-stay-ink: #435585;
+  --cat-transit-bg: #EDF3F5;   --cat-transit-ink: #3B6073;
+  --cat-shop-bg: #F8EEF3;      --cat-shop-ink: #8C4468;
+  --cat-nature-bg: #EBF4EC;    --cat-nature-ink: #2F663A;
+  --cat-night-bg: #F1EDF7;     --cat-night-ink: #5A4580;
+  --cat-activity-bg: #FDF5E6;  --cat-activity-ink: #94621D;
+
+  /* Radii & Tactile Elevation */
+  --radius-card: 16px;
+  --radius-subcard: 12px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 2px rgba(31, 30, 28, 0.04), 0 4px 12px rgba(31, 30, 28, 0.03);
+  --shadow-drag: 0 12px 32px rgba(31, 30, 28, 0.12), 0 2px 6px rgba(31, 30, 28, 0.06);
+}
+
+@theme inline {
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-sans: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-soft: var(--accent-soft);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm parchment scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
+/* Warm editorial focus ring */
+*:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Print-friendly itinerary layout */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #1F1E1C !important;
+  }
+
+  .no-print,
+  nav,
+  aside,
+  button[data-no-print="true"] {
+    display: none !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+  }
+}

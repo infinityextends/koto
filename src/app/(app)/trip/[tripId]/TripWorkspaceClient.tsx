@@ -1,0 +1,1566 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  Layers,
+  Map as MapIcon,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Printer,
+  Share2,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type {
+  DayWithTimeline,
+  GeocodeResult,
+  IngestedPlaceDraft,
+  PlaceBlock,
+  TimelineItemWithBlock,
+  TransitEstimateResult,
+  TransitSegment,
+  TripWithTree,
+} from "@/types/domain";
+import {
+  cascadeScheduleTimes,
+  generateSortKeyBetween,
+  reconcileTransitSegments,
+  sortBySortKey,
+} from "@/lib/domain/timelineEngine";
+import { exportTripToMarkdown } from "@/lib/domain/exportEngine";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { useHistoryStore } from "@/stores/historyStore";
+import { BreadcrumbNav, TripHierarchy } from "@/components/hierarchy";
+import { ShareTripModal } from "@/components/sharing";
+import {
+  DayTimeline,
+  DayTimelineDragOverlay,
+} from "@/components/timeline/DayTimeline";
+import { PlaceVaultDrawer } from "@/components/vault/PlaceVaultDrawer";
+import { QuickIngestBar } from "@/components/vault/QuickIngestBar";
+import { BlockEditorModal } from "@/components/vault/BlockEditorModal";
+import { DynamicItineraryMap } from "@/components/map/DynamicItineraryMap";
+import { toast } from "@/components/ui/Toast";
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function TripWorkspaceClient({
+  initialTrip,
+}: {
+  initialTrip: TripWithTree;
+}) {
+  const queryClient = useQueryClient();
+  const queryKey = useMemo(() => ["trip", initialTrip.id], [initialTrip.id]);
+
+  const { data: trip = initialTrip } = useQuery<TripWithTree>({
+    queryKey,
+    initialData: initialTrip,
+    queryFn: async () => {
+      const res = await fetch(`/api/trips/${initialTrip.id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("Failed to refresh trip");
+      const json = (await res.json()) as { trip?: TripWithTree } | TripWithTree;
+      return "trip" in json && json.trip ? json.trip : (json as TripWithTree);
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const readOnly = trip.role === "viewer";
+  const isOwner = trip.role === "owner" || trip.role === undefined;
+
+  // Stores
+  const activeDayId = useWorkspaceStore((s) => s.activeDayId);
+  const setActiveDayId = useWorkspaceStore((s) => s.setActiveDayId);
+  const expandedCityIds = useWorkspaceStore((s) => s.expandedCityIds);
+  const toggleCityExpanded = useWorkspaceStore((s) => s.toggleCityExpanded);
+  const expandCities = useWorkspaceStore((s) => s.expandCities);
+  const rightDrawerTab = useWorkspaceStore((s) => s.rightDrawerTab);
+  const setRightDrawerTab = useWorkspaceStore((s) => s.setRightDrawerTab);
+  const hoveredBlockId = useWorkspaceStore((s) => s.hoveredBlockId);
+  const setHoveredBlockId = useWorkspaceStore((s) => s.setHoveredBlockId);
+  const selectedBlockId = useWorkspaceStore((s) => s.selectedBlockId);
+  const setSelectedBlockId = useWorkspaceStore((s) => s.setSelectedBlockId);
+  const mobileSheetOpen = useWorkspaceStore((s) => s.mobileSheetOpen);
+  const setMobileSheetOpen = useWorkspaceStore((s) => s.setMobileSheetOpen);
+  const mobileSheetTab = useWorkspaceStore((s) => s.mobileSheetTab);
+  const setMobileSheetTab = useWorkspaceStore((s) => s.setMobileSheetTab);
+
+  const pastCount = useHistoryStore((s) => s.past.length);
+  const futureCount = useHistoryStore((s) => s.future.length);
+  const pushCommand = useHistoryStore((s) => s.pushCommand);
+  const undo = useHistoryStore((s) => s.undo);
+  const redo = useHistoryStore((s) => s.redo);
+
+  // Local UI state
+  const [ingestOpen, setIngestOpen] = useState(false);
+  const [editingBlock, setEditingBlock] = useState<PlaceBlock | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  // Resizable & collapsible workspace panes (persisted in localStorage)
+  const [tripRailCollapsed, setTripRailCollapsed] = useState(false);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [leftRailWidth, setLeftRailWidth] = useState(248);
+  const [rightPanelWidth, setRightPanelWidth] = useState(600);
+  const [vaultSplitRatio, setVaultSplitRatio] = useState(0.48);
+  const [rightSplitMode, setRightSplitMode] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const savedLeft = window.localStorage.getItem("koto-left-rail-w");
+        const savedRight = window.localStorage.getItem("koto-right-panel-w");
+        const savedSplit = window.localStorage.getItem("koto-vault-split");
+        const savedSplitMode = window.localStorage.getItem("koto-right-split-mode");
+        if (savedLeft) {
+          const v = Number(savedLeft);
+          if (Number.isFinite(v)) setLeftRailWidth(Math.min(420, Math.max(180, v)));
+        }
+        if (savedRight) {
+          const v = Number(savedRight);
+          if (Number.isFinite(v)) setRightPanelWidth(Math.min(880, Math.max(320, v)));
+        } else if (window.innerWidth >= 1440) {
+          setRightPanelWidth(620);
+        } else if (window.innerWidth < 1280) {
+          setRightPanelWidth(380);
+          setRightSplitMode(false);
+        }
+        if (savedSplit) {
+          const v = Number(savedSplit);
+          if (Number.isFinite(v)) setVaultSplitRatio(Math.min(0.7, Math.max(0.3, v)));
+        }
+        if (savedSplitMode !== null) {
+          setRightSplitMode(savedSplitMode === "true");
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const startPanelResize = useCallback(
+    (
+      e: React.PointerEvent<HTMLDivElement>,
+      side: "left" | "right" | "split",
+      containerEl?: HTMLElement | null
+    ) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startLeft = leftRailWidth;
+      const startRight = rightPanelWidth;
+      const startSplit = vaultSplitRatio;
+      const splitContainerWidth = containerEl?.getBoundingClientRect().width ?? 680;
+
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        if (side === "left") {
+          const next = Math.min(420, Math.max(180, startLeft + dx));
+          setLeftRailWidth(next);
+          try {
+            window.localStorage.setItem("koto-left-rail-w", String(Math.round(next)));
+          } catch {}
+        } else if (side === "right") {
+          const next = Math.min(880, Math.max(320, startRight - dx));
+          setRightPanelWidth(next);
+          try {
+            window.localStorage.setItem("koto-right-panel-w", String(Math.round(next)));
+          } catch {}
+        } else {
+          const next = Math.min(
+            0.7,
+            Math.max(0.3, startSplit + dx / Math.max(300, splitContainerWidth))
+          );
+          setVaultSplitRatio(next);
+          try {
+            window.localStorage.setItem("koto-vault-split", next.toFixed(3));
+          } catch {}
+        }
+      };
+
+      const onUp = () => {
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [leftRailWidth, rightPanelWidth, vaultSplitRatio]
+  );
+
+  // Drag state
+  const [activeVaultBlock, setActiveVaultBlock] = useState<PlaceBlock | null>(
+    null
+  );
+  const [activeTimelineItem, setActiveTimelineItem] =
+    useState<TimelineItemWithBlock | null>(null);
+  const [dropIndicatorIndex, setDropIndicatorIndex] = useState<number | null>(
+    null
+  );
+
+  // Initialize expanded cities & default day selection
+  useEffect(() => {
+    const cityIds = trip.destinations.map((d) => d.id);
+    if (cityIds.length > 0) {
+      expandCities(cityIds);
+    }
+    if (!activeDayId) {
+      const firstDay = trip.destinations[0]?.days[0];
+      if (firstDay) setActiveDayId(firstDay.id);
+    }
+  }, [trip.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Global Cmd+Z / Shift+Cmd+Z Undo/Redo
+  useEffect(() => {
+    if (readOnly) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          void redo();
+        } else {
+          void undo();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [readOnly, undo, redo]);
+
+  // Derived active destination & day
+  let activeDestination: (typeof trip.destinations)[number] | null = null;
+  let activeDay: (typeof trip.destinations)[number]["days"][number] | null = null;
+  for (const dest of trip.destinations) {
+    const found = dest.days.find((d) => d.id === activeDayId);
+    if (found) {
+      activeDestination = dest;
+      activeDay = found;
+      break;
+    }
+  }
+
+  const scheduledBlockIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const dest of trip.destinations) {
+      for (const day of dest.days) {
+        for (const item of day.items) {
+          set.add(item.block_id);
+        }
+      }
+    }
+    return set;
+  }, [trip.destinations]);
+
+  // Optimistic trip updater helper
+  const updateTripCache = useCallback(
+    (updater: (prev: TripWithTree) => TripWithTree) => {
+      queryClient.setQueryData<TripWithTree>(queryKey, (prev) =>
+        prev ? updater(prev) : prev
+      );
+    },
+    [queryClient, queryKey]
+  );
+
+  const updateDayInCache = useCallback(
+    (dayId: string, updater: (day: DayWithTimeline) => DayWithTimeline) => {
+      updateTripCache((prev) => ({
+        ...prev,
+        destinations: prev.destinations.map((dest) => ({
+          ...dest,
+          days: dest.days.map((d) => (d.id === dayId ? updater(d) : d)),
+        })),
+      }));
+    },
+    [updateTripCache]
+  );
+
+  // Estimate newly created transit segments in background
+  const estimateAndPersistSegments = useCallback(
+    async (
+      dayId: string,
+      segments: TransitSegment[],
+      items: TimelineItemWithBlock[]
+    ) => {
+      const itemMap = new Map(items.map((it) => [it.id, it]));
+      for (const seg of segments) {
+        const from = itemMap.get(seg.from_item_id)?.block;
+        const to = itemMap.get(seg.to_item_id)?.block;
+        if (
+          !from ||
+          !to ||
+          from.lat === null ||
+          from.lng === null ||
+          to.lat === null ||
+          to.lng === null
+        ) {
+          continue;
+        }
+        try {
+          const res = await fetch("/api/transit/estimate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              fromLat: from.lat,
+              fromLng: from.lng,
+              toLat: to.lat,
+              toLng: to.lng,
+              mode: seg.mode,
+              segmentId: seg.id,
+            }),
+          });
+          if (!res.ok) continue;
+          const est = (await res.json()) as TransitEstimateResult;
+          updateDayInCache(dayId, (d) => ({
+            ...d,
+            transit_segments: d.transit_segments.map((s) =>
+              s.id === seg.id
+                ? {
+                    ...s,
+                    duration_min: est.duration_min,
+                    distance_m: est.distance_m,
+                    route_geojson: est.route_geojson,
+                  }
+                : s
+            ),
+          }));
+        } catch {
+          // Non-fatal; connector remains editable manually
+        }
+      }
+    },
+    [updateDayInCache]
+  );
+
+  // Insert Vault block into active day at targetIndex
+  const insertVaultBlockAt = useCallback(
+    async (block: PlaceBlock, dayId: string, targetIndex: number) => {
+      const targetDay = trip.destinations
+        .flatMap((d) => d.days)
+        .find((d) => d.id === dayId);
+      if (!targetDay) return;
+
+      const sorted = sortBySortKey(targetDay.items);
+      const clampedIdx = Math.max(0, Math.min(targetIndex, sorted.length));
+      const prevKey = clampedIdx > 0 ? sorted[clampedIdx - 1].sort_key : null;
+      const nextKey =
+        clampedIdx < sorted.length ? sorted[clampedIdx].sort_key : null;
+      const sortKey = generateSortKeyBetween(prevKey, nextKey);
+
+      const newItemId = crypto.randomUUID();
+      const newItem: TimelineItemWithBlock = {
+        id: newItemId,
+        trip_id: trip.id,
+        day_id: dayId,
+        block_id: block.id,
+        sort_key: sortKey,
+        start_time: null,
+        duration_min: block.estimated_duration_min || 60,
+        slot_notes: null,
+        is_completed: false,
+        created_at: new Date().toISOString(),
+        block,
+      };
+
+      const prevSnapshot = targetDay;
+      const nextItems = [...sorted];
+      nextItems.splice(clampedIdx, 0, newItem);
+      const reconciled = reconcileTransitSegments(
+        nextItems,
+        targetDay.transit_segments
+      );
+
+      updateDayInCache(dayId, (d) => ({
+        ...d,
+        items: nextItems,
+        transit_segments: reconciled.segments,
+      }));
+
+      pushCommand({
+        label: `Add ${block.title} to Day ${targetDay.day_number}`,
+        undo: async () => {
+          updateDayInCache(dayId, () => prevSnapshot);
+          await fetch(`/api/timeline/${newItemId}`, { method: "DELETE" }).catch(
+            () => undefined
+          );
+        },
+        redo: async () => {
+          updateDayInCache(dayId, (d) => ({
+            ...d,
+            items: nextItems,
+            transit_segments: reconciled.segments,
+          }));
+          await fetch("/api/timeline", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: newItemId,
+              trip_id: trip.id,
+              day_id: dayId,
+              block_id: block.id,
+              sort_key: sortKey,
+              duration_min: newItem.duration_min,
+            }),
+          }).catch(() => undefined);
+        },
+      });
+
+      try {
+        await fetch("/api/timeline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: newItemId,
+            trip_id: trip.id,
+            day_id: dayId,
+            block_id: block.id,
+            sort_key: sortKey,
+            duration_min: newItem.duration_min,
+          }),
+        });
+        if (reconciled.created.length > 0) {
+          void estimateAndPersistSegments(dayId, reconciled.created, nextItems);
+        }
+      } catch {
+        toast({
+          title: "Could not save timeline stop",
+          variant: "error",
+        });
+      }
+    },
+    [
+      trip.destinations,
+      trip.id,
+      updateDayInCache,
+      pushCommand,
+      estimateAndPersistSegments,
+    ]
+  );
+
+  // Reorder timeline items within active day
+  const reorderDayItems = useCallback(
+    async (dayId: string, oldIndex: number, newIndex: number) => {
+      const targetDay = trip.destinations
+        .flatMap((d) => d.days)
+        .find((d) => d.id === dayId);
+      if (!targetDay || oldIndex === newIndex) return;
+
+      const sorted = sortBySortKey(targetDay.items);
+      const moved = arrayMove(sorted, oldIndex, newIndex);
+      const prevKey = newIndex > 0 ? moved[newIndex - 1].sort_key : null;
+      const nextKey =
+        newIndex < moved.length - 1 ? moved[newIndex + 1].sort_key : null;
+      const newSortKey = generateSortKeyBetween(prevKey, nextKey);
+
+      const updatedItems = moved.map((it, idx) =>
+        idx === newIndex ? { ...it, sort_key: newSortKey } : it
+      );
+      const reconciled = reconcileTransitSegments(
+        updatedItems,
+        targetDay.transit_segments
+      );
+      const prevSnapshot = targetDay;
+
+      updateDayInCache(dayId, (d) => ({
+        ...d,
+        items: updatedItems,
+        transit_segments: reconciled.segments,
+      }));
+
+      const persistOrder = async (itemsToPersist: TimelineItemWithBlock[]) => {
+        await fetch("/api/timeline/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            trip_id: trip.id,
+            day_id: dayId,
+            ordered_item_ids: itemsToPersist.map((it) => it.id),
+          }),
+        }).catch(() => undefined);
+      };
+
+      pushCommand({
+        label: `Reorder stops on Day ${targetDay.day_number}`,
+        undo: async () => {
+          updateDayInCache(dayId, () => prevSnapshot);
+          await persistOrder(sorted);
+        },
+        redo: async () => {
+          updateDayInCache(dayId, (d) => ({
+            ...d,
+            items: updatedItems,
+            transit_segments: reconciled.segments,
+          }));
+          await persistOrder(updatedItems);
+        },
+      });
+
+      await persistOrder(updatedItems);
+      if (reconciled.created.length > 0) {
+        void estimateAndPersistSegments(dayId, reconciled.created, updatedItems);
+      }
+    },
+    [
+      trip.destinations,
+      trip.id,
+      updateDayInCache,
+      pushCommand,
+      estimateAndPersistSegments,
+    ]
+  );
+
+  // @dnd-kit Sensors & Handlers
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const data = event.active.data.current as
+      | { type: "vault-block"; block: PlaceBlock }
+      | { type: "timeline-item"; item: TimelineItemWithBlock }
+      | undefined;
+    if (data?.type === "vault-block") {
+      setActiveVaultBlock(data.block);
+      setActiveTimelineItem(null);
+    } else if (data?.type === "timeline-item") {
+      setActiveTimelineItem(data.item);
+      setActiveVaultBlock(null);
+    }
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    if (!activeVaultBlock || !activeDay) {
+      setDropIndicatorIndex(null);
+      return;
+    }
+    const overId = event.over?.id;
+    if (!overId) {
+      setDropIndicatorIndex(null);
+      return;
+    }
+    const sorted = sortBySortKey(activeDay.items);
+    if (String(overId).startsWith("day-dropzone:")) {
+      setDropIndicatorIndex(sorted.length);
+      return;
+    }
+    const overIdx = sorted.findIndex((it) => it.id === overId);
+    setDropIndicatorIndex(overIdx >= 0 ? overIdx : sorted.length);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    const vaultBlock = activeVaultBlock;
+    const timelineItem = activeTimelineItem;
+    const insertIdx = dropIndicatorIndex;
+
+    setActiveVaultBlock(null);
+    setActiveTimelineItem(null);
+    setDropIndicatorIndex(null);
+
+    if (!over || !activeDay || readOnly) return;
+
+    if (vaultBlock) {
+      const sorted = sortBySortKey(activeDay.items);
+      const idx = insertIdx !== null ? insertIdx : sorted.length;
+      void insertVaultBlockAt(vaultBlock, activeDay.id, idx);
+      return;
+    }
+
+    if (timelineItem && active.id !== over.id) {
+      const sorted = sortBySortKey(activeDay.items);
+      const oldIndex = sorted.findIndex((it) => it.id === active.id);
+      const newIndex = sorted.findIndex((it) => it.id === over.id);
+      if (oldIndex >= 0 && newIndex >= 0) {
+        void reorderDayItems(activeDay.id, oldIndex, newIndex);
+      }
+    }
+  };
+
+  // Timeline Studio Callbacks
+  const handleUpdateDayTitle = async (dayId: string, title: string) => {
+    updateDayInCache(dayId, (d) => ({ ...d, title }));
+    await fetch(`/api/days/${dayId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    }).catch(() => undefined);
+  };
+
+  const handleAutoCascadeTimes = async (dayId: string) => {
+    const targetDay = trip.destinations
+      .flatMap((d) => d.days)
+      .find((d) => d.id === dayId);
+    if (!targetDay) return;
+
+    const prevItems = targetDay.items;
+    const cascaded = cascadeScheduleTimes(
+      targetDay.items,
+      targetDay.transit_segments
+    );
+
+    updateDayInCache(dayId, (d) => ({ ...d, items: cascaded }));
+    pushCommand({
+      label: "Auto-cascade schedule times",
+      undo: () => updateDayInCache(dayId, (d) => ({ ...d, items: prevItems })),
+      redo: () => updateDayInCache(dayId, (d) => ({ ...d, items: cascaded })),
+    });
+
+    await Promise.all(
+      cascaded.map((it) =>
+        fetch(`/api/timeline/${it.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ start_time: it.start_time }),
+        }).catch(() => undefined)
+      )
+    );
+    toast({ title: "Times rippled cleanly", variant: "success" });
+  };
+
+  const handleUpdateItem = async (
+    itemId: string,
+    patch: Partial<TimelineItemWithBlock>
+  ) => {
+    if (!activeDay) return;
+    updateDayInCache(activeDay.id, (d) => ({
+      ...d,
+      items: d.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
+    }));
+    await fetch(`/api/timeline/${itemId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }).catch(() => undefined);
+  };
+
+  const handleRemoveFromDay = async (itemId: string) => {
+    if (!activeDay) return;
+    const prevDay = activeDay;
+    const remaining = sortBySortKey(
+      activeDay.items.filter((it) => it.id !== itemId)
+    );
+    const reconciled = reconcileTransitSegments(
+      remaining,
+      activeDay.transit_segments
+    );
+
+    updateDayInCache(activeDay.id, (d) => ({
+      ...d,
+      items: remaining,
+      transit_segments: reconciled.segments,
+    }));
+
+    pushCommand({
+      label: "Return stop to Vault",
+      undo: () => updateDayInCache(prevDay.id, () => prevDay),
+      redo: () =>
+        updateDayInCache(prevDay.id, (d) => ({
+          ...d,
+          items: remaining,
+          transit_segments: reconciled.segments,
+        })),
+    });
+
+    await fetch(`/api/timeline/${itemId}`, { method: "DELETE" }).catch(
+      () => undefined
+    );
+  };
+
+  const handleMoveToDay = async (itemId: string, targetDayId: string) => {
+    if (!activeDay || activeDay.id === targetDayId) return;
+    const movingItem = activeDay.items.find((it) => it.id === itemId);
+    const targetDay = trip.destinations
+      .flatMap((d) => d.days)
+      .find((d) => d.id === targetDayId);
+    if (!movingItem || !targetDay) return;
+
+    const targetSorted = sortBySortKey(targetDay.items);
+    const nextSortKey = generateSortKeyBetween(
+      targetSorted[targetSorted.length - 1]?.sort_key ?? null,
+      null
+    );
+
+    const sourceRemaining = activeDay.items.filter((it) => it.id !== itemId);
+    const sourceRec = reconcileTransitSegments(
+      sourceRemaining,
+      activeDay.transit_segments
+    );
+    const destNext = [
+      ...targetSorted,
+      { ...movingItem, day_id: targetDayId, sort_key: nextSortKey },
+    ];
+    const destRec = reconcileTransitSegments(destNext, targetDay.transit_segments);
+
+    updateDayInCache(activeDay.id, (d) => ({
+      ...d,
+      items: sourceRemaining,
+      transit_segments: sourceRec.segments,
+    }));
+    updateDayInCache(targetDayId, (d) => ({
+      ...d,
+      items: destNext,
+      transit_segments: destRec.segments,
+    }));
+
+    await fetch(`/api/timeline/${itemId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ day_id: targetDayId, sort_key: nextSortKey }),
+    }).catch(() => undefined);
+
+    toast({
+      title: `Moved to Day ${targetDay.day_number}`,
+      variant: "success",
+    });
+  };
+
+  const handleUpdateTransit = async (
+    segmentId: string,
+    patch: Partial<TransitSegment>
+  ) => {
+    if (!activeDay) return;
+    updateDayInCache(activeDay.id, (d) => ({
+      ...d,
+      transit_segments: d.transit_segments.map((s) =>
+        s.id === segmentId ? { ...s, ...patch } : s
+      ),
+    }));
+    await fetch(`/api/transit/${segmentId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }).catch(() => undefined);
+  };
+
+  const handleReestimateTransit = async (
+    segment: TransitSegment
+  ): Promise<TransitEstimateResult | void> => {
+    if (!activeDay) return;
+    const from = activeDay.items.find((it) => it.id === segment.from_item_id)
+      ?.block;
+    const to = activeDay.items.find((it) => it.id === segment.to_item_id)
+      ?.block;
+    if (
+      !from ||
+      !to ||
+      from.lat === null ||
+      from.lng === null ||
+      to.lat === null ||
+      to.lng === null
+    ) {
+      toast({
+        title: "Missing coordinates",
+        description: "Add locations to both stops to estimate the route.",
+        variant: "error",
+      });
+      return;
+    }
+
+    const res = await fetch("/api/transit/estimate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fromLat: from.lat,
+        fromLng: from.lng,
+        toLat: to.lat,
+        toLng: to.lng,
+        mode: segment.mode,
+        segmentId: segment.id,
+      }),
+    });
+    if (!res.ok) return;
+    const est = (await res.json()) as TransitEstimateResult;
+    updateDayInCache(activeDay.id, (d) => ({
+      ...d,
+      transit_segments: d.transit_segments.map((s) =>
+        s.id === segment.id
+          ? {
+              ...s,
+              duration_min: est.duration_min,
+              distance_m: est.distance_m,
+              route_geojson: est.route_geojson,
+            }
+          : s
+      ),
+    }));
+    return est;
+  };
+
+  // Vault & Ingest Handlers
+  const handleSaveDrafts = async (
+    drafts: IngestedPlaceDraft[],
+    destinationId: string | null
+  ) => {
+    const createdBlocks: PlaceBlock[] = [];
+    for (const draft of drafts) {
+      const payload = {
+        trip_id: trip.id,
+        destination_id: destinationId,
+        title: draft.title,
+        category: draft.category,
+        address: draft.address ?? null,
+        lat: draft.lat ?? null,
+        lng: draft.lng ?? null,
+        google_maps_url: draft.google_maps_url ?? null,
+        cover_image_url: draft.cover_image_url ?? null,
+        estimated_duration_min: draft.estimated_duration_min || 60,
+        cost_currency: trip.default_currency || "USD",
+        source_links: draft.source_links ?? [],
+        tags: draft.tags ?? [],
+        notes: draft.notes ?? null,
+      };
+      const res = await fetch("/api/blocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { block?: PlaceBlock } | PlaceBlock;
+        const block = "block" in json && json.block ? json.block : (json as PlaceBlock);
+        createdBlocks.push(block);
+      }
+    }
+
+    if (createdBlocks.length > 0) {
+      updateTripCache((prev) => ({
+        ...prev,
+        place_blocks: [...createdBlocks, ...prev.place_blocks],
+      }));
+      toast({
+        title: `Added ${createdBlocks.length} ${
+          createdBlocks.length === 1 ? "place" : "places"
+        } to Vault`,
+        variant: "success",
+      });
+    }
+  };
+
+  const handleSelectGeocode = async (
+    result: GeocodeResult,
+    destinationId: string | null
+  ) => {
+    await handleSaveDrafts(
+      [
+        {
+          title: result.name,
+          category: result.category ?? "other",
+          address: result.address ?? result.display_name,
+          lat: result.lat,
+          lng: result.lng,
+          google_maps_url:
+            result.google_maps_url ??
+            `https://www.google.com/maps/search/?api=1&query=${result.lat},${result.lng}`,
+          estimated_duration_min: 60,
+          source_links: [],
+          tags: [],
+        },
+      ],
+      destinationId
+    );
+  };
+
+  const handleSaveEditedBlock = async (
+    blockId: string,
+    patch: Partial<PlaceBlock>
+  ) => {
+    updateTripCache((prev) => ({
+      ...prev,
+      place_blocks: prev.place_blocks.map((b) =>
+        b.id === blockId ? { ...b, ...patch } : b
+      ),
+      destinations: prev.destinations.map((dest) => ({
+        ...dest,
+        days: dest.days.map((day) => ({
+          ...day,
+          items: day.items.map((it) =>
+            it.block_id === blockId
+              ? { ...it, block: { ...it.block, ...patch } }
+              : it
+          ),
+        })),
+      })),
+    }));
+
+    const res = await fetch(`/api/blocks/${blockId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to save place changes");
+    }
+    toast({ title: "Place updated", variant: "success" });
+  };
+
+  const handleDeleteBlock = async (blockId: string) => {
+    updateTripCache((prev) => ({
+      ...prev,
+      place_blocks: prev.place_blocks.filter((b) => b.id !== blockId),
+      destinations: prev.destinations.map((dest) => ({
+        ...dest,
+        days: dest.days.map((day) => {
+          const remaining = day.items.filter((it) => it.block_id !== blockId);
+          const rec = reconcileTransitSegments(remaining, day.transit_segments);
+          return {
+            ...day,
+            items: remaining,
+            transit_segments: rec.segments,
+          };
+        }),
+      })),
+    }));
+
+    await fetch(`/api/blocks/${blockId}`, { method: "DELETE" }).catch(
+      () => undefined
+    );
+    toast({ title: "Removed from Vault", variant: "success" });
+  };
+
+  const handleExportMarkdown = () => {
+    const md = exportTripToMarkdown(trip);
+    const slug = trip.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    triggerDownload(`${slug || "koto-trip"}.md`, md, "text/markdown");
+    setExportOpen(false);
+  };
+
+  const handleExportJson = () => {
+    const slug = trip.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    triggerDownload(
+      `${slug || "koto-trip"}.json`,
+      JSON.stringify(trip, null, 2),
+      "application/json"
+    );
+    setExportOpen(false);
+  };
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragEnd={handleDragEnd}
+    >
+      <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#FAF9F5]">
+        {/* Workspace Sub-header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DA] bg-[#FAF9F5] px-4 py-2.5 no-print">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setTripRailCollapsed((v) => !v)}
+              aria-label={tripRailCollapsed ? "Show trip outline" : "Hide trip outline"}
+              title={tripRailCollapsed ? "Show trip outline" : "Hide trip outline"}
+              className="hidden lg:inline-flex rounded-full p-1.5 text-[#5C5952] hover:bg-[#EFECE3] hover:text-[#1F1E1C]"
+            >
+              {tripRailCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" strokeWidth={1.5} />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" strokeWidth={1.5} />
+              )}
+            </button>
+
+            <BreadcrumbNav
+              tripTitle={trip.title}
+              destinationName={activeDestination?.name ?? null}
+              dayTitle={
+                activeDay ? `Day ${activeDay.day_number}: ${activeDay.title}` : null
+              }
+              onNavigateTrip={() => setActiveDayId(null)}
+              onNavigateDestination={() => setActiveDayId(null)}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setIngestOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#C96442] px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition-colors hover:bg-[#B55434]"
+              >
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span className="hidden sm:inline">Quick Ingest</span>
+                <span className="hidden md:inline rounded bg-[#FFFFFF]/20 px-1 py-0.5 font-tabular text-[10px]">
+                  ⌘K
+                </span>
+              </button>
+            )}
+
+            {/* Export dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setExportOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+              >
+                <Download className="h-3.5 w-3.5 text-[#5C5952]" strokeWidth={1.5} />
+                <span className="hidden sm:inline">Export</span>
+              </button>
+              {exportOpen && (
+                <div className="absolute right-0 top-10 z-30 w-44 overflow-hidden rounded-2xl border border-[#DDD8CC] bg-[#FFFFFF] py-1 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={handleExportMarkdown}
+                    className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#1F1E1C] hover:bg-[#EFECE3]"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[#5C5952]" />
+                    Markdown (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#1F1E1C] hover:bg-[#EFECE3]"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#5C5952]" />
+                    JSON (.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportOpen(false);
+                      window.print();
+                    }}
+                    className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#1F1E1C] hover:bg-[#EFECE3]"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-[#5C5952]" />
+                    Print Itinerary
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD8CC] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+              >
+                <Share2 className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setRightPanelCollapsed((v) => !v)}
+              aria-label={rightPanelCollapsed ? "Show Place Vault & Map" : "Hide Place Vault & Map"}
+              title={rightPanelCollapsed ? "Show Place Vault & Map" : "Hide Place Vault & Map"}
+              className="hidden lg:inline-flex rounded-full p-1.5 text-[#5C5952] hover:bg-[#EFECE3] hover:text-[#1F1E1C]"
+            >
+              {rightPanelCollapsed ? (
+                <PanelRightOpen className="h-4 w-4" strokeWidth={1.5} />
+              ) : (
+                <PanelRightClose className="h-4 w-4" strokeWidth={1.5} />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 3-Pane Adaptive & Resizable Workspace */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* Left Pane: Collapsible Country -> City -> Day Tree Rail */}
+          {!tripRailCollapsed && (
+            <>
+              <aside
+                style={{ width: `${leftRailWidth}px` }}
+                className="hidden lg:flex shrink-0 flex-col border-r border-[#E8E4DA] bg-[#F4F2EC] overflow-y-auto p-3 no-print"
+              >
+              <button
+                type="button"
+                onClick={() => setActiveDayId(null)}
+                className={`mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors ${
+                  activeDayId === null
+                    ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-xs border border-[#E8E4DA]"
+                    : "text-[#5C5952] hover:bg-[#EFECE3] hover:text-[#1F1E1C]"
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+                Trip Overview
+              </button>
+
+              <div className="space-y-2">
+                {trip.destinations.map((dest) => {
+                  const isExp = expandedCityIds[dest.id] ?? true;
+                  return (
+                    <div key={dest.id} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleCityExpanded(dest.id)}
+                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#1F1E1C] hover:bg-[#EFECE3]"
+                      >
+                        <span className="truncate">{dest.name}</span>
+                        {isExp ? (
+                          <ChevronDown className="h-3.5 w-3.5 text-[#8C887E]" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 text-[#8C887E]" />
+                        )}
+                      </button>
+
+                      {isExp && (
+                        <div className="ml-2.5 space-y-0.5 border-l border-[#DDD8CC] pl-2.5">
+                          {dest.days.map((day) => {
+                            const selected = day.id === activeDayId;
+                            return (
+                              <button
+                                key={day.id}
+                                type="button"
+                                onClick={() => setActiveDayId(day.id)}
+                                className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
+                                  selected
+                                    ? "bg-[#F9EAE4] font-medium text-[#C96442]"
+                                    : "text-[#5C5952] hover:bg-[#EFECE3] hover:text-[#1F1E1C]"
+                                }`}
+                              >
+                                <span className="truncate">
+                                  Day {day.day_number} · {day.title}
+                                </span>
+                                <span className="font-tabular ml-1 text-[10px] text-[#8C887E]">
+                                  {day.items.length}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize trip outline panel"
+                onPointerDown={(e) => startPanelResize(e, "left")}
+                className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-[#C96442]/20 active:bg-[#C96442]/35 transition-colors no-print group"
+              >
+                <div className="h-8 w-0.5 rounded-full bg-[#DDD8CC] group-hover:bg-[#C96442]" />
+              </div>
+            </>
+          )}
+
+          {/* Center Stage: Overview or Focused Day Timeline Studio */}
+          <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 pb-24 lg:pb-8">
+            <div className="mx-auto max-w-3xl">
+              {activeDay ? (
+                <DayTimeline
+                  trip={trip}
+                  day={activeDay}
+                  readOnly={readOnly}
+                  onUpdateDayTitle={handleUpdateDayTitle}
+                  onAutoCascadeTimes={handleAutoCascadeTimes}
+                  onUpdateItem={handleUpdateItem}
+                  onRemoveFromDay={handleRemoveFromDay}
+                  onMoveToDay={handleMoveToDay}
+                  onEditBlock={(b) => setEditingBlock(b)}
+                  onUpdateTransit={handleUpdateTransit}
+                  onReestimateTransit={handleReestimateTransit}
+                  dropIndicatorIndex={dropIndicatorIndex}
+                  isDraggingFromVault={Boolean(activeVaultBlock)}
+                  canUndo={pastCount > 0}
+                  canRedo={futureCount > 0}
+                  onUndo={() => void undo()}
+                  onRedo={() => void redo()}
+                  onHoverBlock={setHoveredBlockId}
+                  onFocusBlockOnMap={(blockId) => {
+                    setSelectedBlockId(blockId);
+                    setRightDrawerTab("map");
+                    setMobileSheetTab("map");
+                  }}
+                  onOpenIngest={() => setIngestOpen(true)}
+                />
+              ) : (
+                <TripHierarchy
+                  trip={trip}
+                  selectedDayId={activeDayId}
+                  onSelectDay={(id) => setActiveDayId(id)}
+                  readOnly={readOnly}
+                />
+              )}
+            </div>
+          </main>
+
+          {/* Right Panel: Resizable Split (Vault + Map) or Single Tab */}
+          {!rightPanelCollapsed && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize Place Vault and Map panel"
+                onPointerDown={(e) => startPanelResize(e, "right")}
+                className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-[#C96442]/20 active:bg-[#C96442]/35 transition-colors no-print group"
+              >
+                <div className="h-8 w-0.5 rounded-full bg-[#DDD8CC] group-hover:bg-[#C96442]" />
+              </div>
+              <aside
+                style={{ width: `${rightPanelWidth}px` }}
+                className="hidden lg:flex shrink-0 flex-col border-l border-[#E8E4DA] bg-[#F7F5EF] no-print"
+              >
+                {/* Mode switcher: Place Vault | Live Map | Split (Both) */}
+                <div className="flex border-b border-[#E8E4DA] bg-[#FAF9F5] p-1.5 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightSplitMode(false);
+                      setRightDrawerTab("vault");
+                      try {
+                        window.localStorage.setItem("koto-right-split-mode", "false");
+                      } catch {}
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-medium transition-colors ${
+                      !rightSplitMode && rightDrawerTab === "vault"
+                        ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-xs border border-[#E8E4DA]"
+                        : "text-[#5C5952] hover:bg-[#EFECE3]"
+                    }`}
+                  >
+                    <Package className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+                    Place Vault ({trip.place_blocks.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightSplitMode(false);
+                      setRightDrawerTab("map");
+                      try {
+                        window.localStorage.setItem("koto-right-split-mode", "false");
+                      } catch {}
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-medium transition-colors ${
+                      !rightSplitMode && rightDrawerTab === "map"
+                        ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-xs border border-[#E8E4DA]"
+                        : "text-[#5C5952] hover:bg-[#EFECE3]"
+                    }`}
+                  >
+                    <MapIcon className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+                    Live Map
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightSplitMode(true);
+                      if (rightPanelWidth < 540) {
+                        setRightPanelWidth(620);
+                        try {
+                          window.localStorage.setItem("koto-right-panel-w", "620");
+                        } catch {}
+                      }
+                      try {
+                        window.localStorage.setItem("koto-right-split-mode", "true");
+                      } catch {}
+                    }}
+                    className={`flex items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      rightSplitMode
+                        ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-xs border border-[#E8E4DA]"
+                        : "text-[#5C5952] hover:bg-[#EFECE3]"
+                    }`}
+                    title="Keep Place Vault and Live Map open side-by-side"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+                    Both
+                  </button>
+                </div>
+
+                {/* Split view or single tab */}
+                <div className="flex min-h-0 flex-1">
+                  {(rightSplitMode || rightDrawerTab === "vault") && (
+                    <div
+                      style={
+                        rightSplitMode
+                          ? { width: `${Math.round(vaultSplitRatio * 100)}%` }
+                          : undefined
+                      }
+                      className={`min-h-0 flex flex-col ${
+                        rightSplitMode ? "shrink-0" : "flex-1"
+                      }`}
+                    >
+                      <PlaceVaultDrawer
+                        tripId={trip.id}
+                        destinations={trip.destinations}
+                        blocks={trip.place_blocks}
+                        scheduledBlockIds={scheduledBlockIds}
+                        activeDestinationId={activeDestination?.id ?? null}
+                        readOnly={readOnly}
+                        onAddToActiveDay={
+                          activeDay
+                            ? (block) =>
+                                void insertVaultBlockAt(
+                                  block,
+                                  activeDay.id,
+                                  activeDay.items.length
+                                )
+                            : undefined
+                        }
+                        onEditBlock={(b) => setEditingBlock(b)}
+                        onDeleteBlock={(id) => void handleDeleteBlock(id)}
+                        onOpenIngest={() => setIngestOpen(true)}
+                      />
+                    </div>
+                  )}
+
+                  {rightSplitMode && (
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label="Resize Place Vault and Live Map split"
+                      onPointerDown={(e) =>
+                        startPanelResize(
+                          e,
+                          "split",
+                          e.currentTarget.parentElement
+                        )
+                      }
+                      className="flex w-1.5 shrink-0 cursor-col-resize items-center justify-center border-l border-[#E8E4DA] bg-transparent hover:bg-[#C96442]/20 active:bg-[#C96442]/35 transition-colors group"
+                    >
+                      <div className="h-8 w-0.5 rounded-full bg-[#DDD8CC] group-hover:bg-[#C96442]" />
+                    </div>
+                  )}
+
+                  {(rightSplitMode || rightDrawerTab === "map") && (
+                    <div className="min-h-0 flex flex-1 p-3">
+                      <DynamicItineraryMap
+                        dayItems={activeDay?.items ?? []}
+                        transitSegments={activeDay?.transit_segments ?? []}
+                        vaultBlocks={trip.place_blocks}
+                        hoveredBlockId={hoveredBlockId}
+                        selectedBlockId={selectedBlockId}
+                        onSelectBlock={setSelectedBlockId}
+                        onHoverBlock={setHoveredBlockId}
+                      />
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Bottom Bar (< 1024px) */}
+        <div className="fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#DDD8CC] bg-[#FFFFFF]/95 p-1 shadow-lg backdrop-blur-md lg:hidden no-print">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSheetTab("tree");
+              setMobileSheetOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+          >
+            <Layers className="h-3.5 w-3.5 text-[#C96442]" />
+            Days
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSheetTab("vault");
+              setMobileSheetOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+          >
+            <Package className="h-3.5 w-3.5 text-[#C96442]" />
+            Vault
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileSheetTab("map");
+              setMobileSheetOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#1F1E1C] hover:bg-[#EFECE3]"
+          >
+            <MapIcon className="h-3.5 w-3.5 text-[#C96442]" />
+            Map
+          </button>
+        </div>
+
+        {/* Mobile Slide-up Sheet (< 1024px) */}
+        {mobileSheetOpen && (
+          <div
+            className="fixed inset-0 z-40 flex items-end bg-[#1F1E1C]/35 lg:hidden"
+            onClick={() => setMobileSheetOpen(false)}
+          >
+            <div
+              className="flex h-[78vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-[#DDD8CC] bg-[#FAF9F5] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-[#E8E4DA] px-4 py-2.5">
+                <div className="flex gap-1">
+                  {(["tree", "vault", "map"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setMobileSheetTab(tab)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+                        mobileSheetTab === tab
+                          ? "bg-[#C96442] text-[#FFFFFF]"
+                          : "text-[#5C5952] hover:bg-[#EFECE3]"
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  aria-label="Close sheet"
+                  className="rounded-full p-1 text-[#5C5952] hover:bg-[#EFECE3]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {mobileSheetTab === "tree" && (
+                  <div className="p-4 space-y-3">
+                    <TripHierarchy
+                      trip={trip}
+                      selectedDayId={activeDayId}
+                      onSelectDay={(id) => {
+                        setActiveDayId(id);
+                        setMobileSheetOpen(false);
+                      }}
+                      readOnly={readOnly}
+                    />
+                  </div>
+                )}
+                {mobileSheetTab === "vault" && (
+                  <PlaceVaultDrawer
+                    tripId={trip.id}
+                    destinations={trip.destinations}
+                    blocks={trip.place_blocks}
+                    scheduledBlockIds={scheduledBlockIds}
+                    activeDestinationId={activeDestination?.id ?? null}
+                    readOnly={readOnly}
+                    onAddToActiveDay={
+                      activeDay
+                        ? (block) => {
+                            void insertVaultBlockAt(
+                              block,
+                              activeDay.id,
+                              activeDay.items.length
+                            );
+                            setMobileSheetOpen(false);
+                          }
+                        : undefined
+                    }
+                    onEditBlock={(b) => setEditingBlock(b)}
+                    onDeleteBlock={(id) => void handleDeleteBlock(id)}
+                    onOpenIngest={() => {
+                      setMobileSheetOpen(false);
+                      setIngestOpen(true);
+                    }}
+                  />
+                )}
+                {mobileSheetTab === "map" && (
+                  <div className="h-full p-3">
+                    <DynamicItineraryMap
+                      dayItems={activeDay?.items ?? []}
+                      transitSegments={activeDay?.transit_segments ?? []}
+                      vaultBlocks={trip.place_blocks}
+                      hoveredBlockId={hoveredBlockId}
+                      selectedBlockId={selectedBlockId}
+                      onSelectBlock={setSelectedBlockId}
+                      onHoverBlock={setHoveredBlockId}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <DragOverlay dropAnimation={null}>
+        <DayTimelineDragOverlay
+          activeVaultBlock={activeVaultBlock}
+          activeTimelineItem={activeTimelineItem}
+        />
+      </DragOverlay>
+
+      {/* Modals */}
+      {!readOnly && (
+        <QuickIngestBar
+          tripId={trip.id}
+          destinations={trip.destinations}
+          defaultDestinationId={activeDestination?.id ?? null}
+          open={ingestOpen}
+          onOpenChange={setIngestOpen}
+          onSaveDrafts={handleSaveDrafts}
+          onSelectGeocode={handleSelectGeocode}
+        />
+      )}
+
+      <BlockEditorModal
+        block={editingBlock}
+        destinations={trip.destinations}
+        open={Boolean(editingBlock)}
+        onOpenChange={(open) => {
+          if (!open) setEditingBlock(null);
+        }}
+        onSave={handleSaveEditedBlock}
+      />
+
+      {isOwner && (
+        <ShareTripModal
+          tripId={trip.id}
+          tripTitle={trip.title}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          isOwner={isOwner}
+        />
+      )}
+    </DndContext>
+  );
+}
