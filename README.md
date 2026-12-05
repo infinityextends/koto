@@ -1,51 +1,98 @@
 # Koto — Editorial Trip & Itinerary Studio
 
-Koto is a calm, editorial, **$0/month** travel itinerary planner built with Next.js 16, React 19, Supabase Free Tier, MapLibre GL, and OpenStreetMap/OSRM. It turns scattered links (Google Maps, Instagram, TikTok, blogs, plain text) into a 4-tier collapsible itinerary with drag-and-drop scheduling, automatic transit estimation, and capability-token sharing.
+**Travel planning that feels like an editorial notebook, not a spreadsheet.**
 
-## Highlights
+[**Live App**](https://itienary-planner.vercel.app) · [**Architecture**](docs/ARCHITECTURE.md) · [**Design System**](docs/DESIGN_SYSTEM.md) · [**Security & Privacy**](docs/SECURITY_AND_PRIVACY.md) · [**Deploy ($0/mo)**](docs/DEPLOYMENT.md)
 
-- **4-Tier Collapsible Hierarchy**: `Trip → Destination → Day → PlaceBlock` with optimistic updates and Command-pattern `Undo`/`Redo` (`Cmd/Ctrl+Z`).
-- **Two-Stage Workflow**: Ingest links/notes into the **Place Vault** (`Cmd/Ctrl+K`), then drag & drop places onto any Day Timeline.
-- **Zero-Key Maps & Transit**: Interactive **MapLibre GL** map using OpenFreeMap Positron vector tiles, **Photon/Nominatim** geocoding, and **OSRM** routing cached in Postgres with Haversine fallback.
-- **Privacy & Security First**: Row-Level Security (RLS) on all 10 Postgres tables, SHA-256 hashed share tokens, SSRF-guarded URL ingestion, and `noindex, nofollow` on private/shared routes.
-- **Claude-Inspired Editorial Aesthetic**: Warm `#FAF9F5` parchment canvas, `#C96442` terracotta accents, `Newsreader` + `Plus Jakarta Sans` + `JetBrains Mono` typography.
+---
 
-## $0/Month Stack
+## Demo Walkthrough
+
+![Koto Demo Walkthrough](docs/assets/koto-demo.gif)
+
+> Full-resolution HD video: [Watch `docs/assets/koto-demo.mp4`](docs/assets/koto-demo.mp4)
+
+---
+
+## Why Koto? (Motivation)
+
+Planning a real trip usually turns into chaos across five different apps:
+- Saved **Instagram Reels** and **TikToks** buried in collections
+- **Google Maps** pins with no chronological order or transit context
+- Bloated **spreadsheets** with broken formulas and zero visual calm
+- Paid travel apps that lock collaboration, exports, or multi-city itineraries behind **$10–$20/month** subscriptions
+
+**Koto** was built to replace all of that with a **calm, private, $0/month studio** that separates **inspiration capture** from **chronological scheduling**—wrapped in a warm, Claude-inspired editorial interface.
+
+---
+
+## What Koto Can Do For You
+
+### 1. Capture Anywhere with Universal Quick Ingest (`⌘K` / `Ctrl+K`)
+- Paste **Google Maps** links (short `maps.app.goo.gl` or full URLs), **Instagram Reels/Posts**, **TikTok**, **YouTube**, **travel blog articles**, or plain text notes.
+- Search any place by name via **Photon / OpenStreetMap** geocoding—zero API keys required.
+- Even when social platforms rate-limit automated scrapers, Koto preserves your original Reel/Post link and lets you attach a location smoothly.
+
+### 2. Organize Without Clutter in the 4-Tier Collapsible Tree
+- Zoom effortlessly across **Trip → City / Destination → Day → Timeline Studio**.
+- Add, edit, and reorder cities and days anytime, or start in seconds with the **1-click Demo Japan Trip** (`Tokyo → Kyoto → Osaka`).
+
+### 3. Drag, Schedule & Auto-Connect Transit
+- Keep unscheduled ideas tidy in your **Place Vault** (`edit`, `tag`, `budget`, `booking status`, `source links`), then drag & drop them straight onto any Day Timeline.
+- **First-class Transit Connectors** automatically appear between consecutive stops—estimating walking/driving/transit time & distance via **OSRM** (cached in Postgres with Haversine fallback) and giving you **1-click Google Maps Directions**.
+- **Auto-cascade times** ripple-schedules your day automatically, and **30-step Undo/Redo (`⌘Z` / `⇧⌘Z`)** lets you experiment fearlessly.
+
+### 4. Synced Live Map & Resizable Studio Panes
+- View your **Place Vault** and **MapLibre GL Live Map** (OpenFreeMap Positron vector tiles) **side-by-side** with numbered terracotta pins and dashed route polylines.
+- Drag the vertical split dividers to resize any panel, or collapse rails for deep focus.
+
+### 5. Multi-Currency Budgeting & Private Capability Sharing
+- Track budgets across **42 world currencies** (`INR`, `USD`, `EUR`, `GBP`, `JPY`, `AED`, `SGD`, `THB`, and more) rolled up from **Stop → Day → City → Trip**.
+- **Private by default**: protected by Postgres Row-Level Security (RLS) on all 10 tables and `noindex, nofollow` metadata.
+- Generate **Can View** or **Can Edit** capability links with optional expiry and **1-click Revoke**—raw tokens are never stored in plaintext (SHA-256 `token_hash` only).
+- Export any trip to **Markdown (`.md`)**, **JSON (`.json`)**, or **Print-Friendly View**.
+
+---
+
+## $0/Month Infrastructure Stack
 
 | Layer | Technology | Cost |
 |---|---|---|
 | Framework & Hosting | Next.js 16 (App Router, React 19, TypeScript `strict: true`) on Vercel Hobby | $0/mo |
 | Database, Auth & RLS | Supabase Free Tier (PostgreSQL + Email/Magic Link/Google OAuth + RLS) | $0/mo |
-| Maps & Tiles | `maplibre-gl` + OpenFreeMap Positron (`https://tiles.openfreemap.org/styles/positron`) | $0/mo |
+| Maps & Vector Tiles | `maplibre-gl` + OpenFreeMap Positron (`tiles.openfreemap.org`) | $0/mo |
 | Geocoding | Photon (`photon.komoot.io`) + Nominatim fallback | $0/mo |
 | Routing & Transit | OSRM (`router.project-osrm.org`) + Postgres `transit_route_cache` + Haversine fallback | $0/mo |
 | URL Ingestion | `cheerio` + `@mozilla/readability` + `linkedom` (+ optional `GEMINI_API_KEY`) | $0/mo |
 | Styling & Motion | Tailwind CSS v4, `lucide-react`, `framer-motion`, `@dnd-kit/*`, `fractional-indexing` | $0/mo |
 | Testing | Vitest, Testing Library, Playwright | $0/mo |
 
-## Quick Start
+---
+
+## Quick Start (Local)
 
 1. **Install dependencies**:
    ```bash
    npm install
    ```
 2. **Configure environment**:
-   Copy `.env.example` to `.env.local` and fill in your Supabase project credentials:
    ```bash
    cp .env.example .env.local
    ```
-   Required:
-   - `NEXT_PUBLIC_SUPABASE_URL`
+   Fill in your Supabase Free Tier credentials:
+   - `NEXT_PUBLIC_SUPABASE_URL` (e.g. `https://<project-ref>.supabase.co`)
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `NEXT_PUBLIC_APP_URL` (e.g. `http://localhost:3000`)
-   Optional:
-   - `GEMINI_API_KEY` (enhances unstructured text extraction; 100% functional without it)
-3. **Run database migrations**:
-   Apply `supabase/migrations/0001_initial_schema.sql` and `supabase/migrations/0002_rls_and_share_rpcs.sql` in your Supabase SQL Editor (or via Supabase CLI).
+   - `NEXT_PUBLIC_APP_URL` (`http://localhost:3000`)
+   - *(Optional)* `GEMINI_API_KEY` — enhances unstructured multi-place text extraction; 100% functional without it.
+3. **Apply database migrations**:
+   Run [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) and [`supabase/migrations/0002_rls_and_share_rpcs.sql`](supabase/migrations/0002_rls_and_share_rpcs.sql) in your Supabase SQL Editor.
 4. **Start the development server**:
    ```bash
    npm run dev
    ```
+   Open [http://localhost:3000](http://localhost:3000).
+
+---
 
 ## Scripts
 
@@ -59,10 +106,12 @@ Koto is a calm, editorial, **$0/month** travel itinerary planner built with Next
 | `npm run test` | Run Vitest unit tests |
 | `npm run test:e2e` | Run Playwright end-to-end smoke tests |
 
+---
+
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Design System](docs/DESIGN_SYSTEM.md)
-- [Security & Privacy](docs/SECURITY_AND_PRIVACY.md)
-- [Deployment ($0 Setup)](docs/DEPLOYMENT.md)
-- [Master Build Spec](docs/MASTER_BUILD_SPEC.md)
+- [Architecture & Data Flow](docs/ARCHITECTURE.md)
+- [Claude-Inspired Design System](docs/DESIGN_SYSTEM.md)
+- [Security, RLS & Privacy Model](docs/SECURITY_AND_PRIVACY.md)
+- [5-Minute $0 Deployment Guide](docs/DEPLOYMENT.md)
+- [Master Build Specification](docs/MASTER_BUILD_SPEC.md)
