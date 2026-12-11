@@ -241,5 +241,22 @@ export async function seedDemoJapanTrip(
     .insert(seed.transit_segments);
   if (segErr) throw new Error(segErr.message);
 
+  // Seed v2 members & sample expenses (resilient if 0003 migration isn't applied yet)
+  try {
+    const { error: memErr } = await supabase
+      .from("trip_members")
+      .insert(seed.members);
+    if (!memErr) {
+      const { error: expErr } = await supabase
+        .from("trip_expenses")
+        .insert(seed.expenses);
+      if (!expErr) {
+        await supabase.from("expense_splits").insert(seed.expense_splits);
+      }
+    }
+  } catch {
+    // 0003 migration not applied yet — continue with v1 trip seed
+  }
+
   return seed.trip;
 }

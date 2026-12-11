@@ -10,6 +10,7 @@ import {
   Loader2,
   MoreHorizontal,
   Plane,
+  Receipt,
   RefreshCw,
   Ship,
   TrainFront,
@@ -74,6 +75,7 @@ export function TransitConnector({
   readOnly = false,
   onUpdateSegment,
   onReestimate,
+  onSplitCost,
 }: TransitConnectorProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [reestimating, setReestimating] = useState(false);
@@ -226,6 +228,18 @@ export function TransitConnector({
           <span>Directions</span>
           <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
         </a>
+
+        {!readOnly && onSplitCost && (
+          <button
+            type="button"
+            onClick={() => onSplitCost(segment, fromBlock, toBlock)}
+            title="Split transit fare with trip members"
+            className="inline-flex items-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-[11px] font-medium text-[#5C5952] transition-colors hover:border-[#DDD8CC] hover:bg-[#FFFFFF] hover:text-[#C96442]"
+          >
+            <Receipt className="h-3 w-3" strokeWidth={1.5} />
+            <span>Split</span>
+          </button>
+        )}
       </div>
 
       {/* Inline Editor Popover */}

@@ -3,16 +3,30 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Clock, ExternalLink, MapPin, Navigation } from "lucide-react";
+import {
+  ArrowLeft,
+  Clock,
+  ExternalLink,
+  Image as ImageIcon,
+  Layers,
+  MapPin,
+  Navigation,
+  Receipt,
+} from "lucide-react";
 import type {
   DayWithTimeline,
   DestinationWithDays,
+  ExpenseSplit,
   PlaceBlock,
   SharedTripSnapshot,
+  TripExpenseWithSplits,
   TripWithTree,
 } from "@/types/domain";
 import { createClient } from "@/lib/supabase/client";
 import { TripHierarchy, BreadcrumbNav } from "@/components/hierarchy";
+import { TripMembersBar, TripSplitsView } from "@/components/splits";
+import { PlacePhotoStrip } from "@/components/photos/PlacePhotoStrip";
+import { TripPhotoGallery } from "@/components/photos/TripPhotoGallery";
 import { Badge, Card, toast } from "@/components/ui";
 import { SharedTripBanner } from "./SharedTripBanner";
 
@@ -101,7 +115,47 @@ export function SharedTripClient({
   const firstDayId =
     trip.destinations[0]?.days[0]?.id ?? null;
   const [selectedDayId, setSelectedDayId] = useState<string | null>(firstDayId);
+  const [activeTab, setActiveTab] = useState<"itinerary" | "splits" | "photos">(
+    "itinerary"
+  );
   const [isClaiming, setIsClaiming] = useState(false);
+
+  const sharedMembers = useMemo(
+    () => snapshot.members ?? [],
+    [snapshot.members]
+  );
+
+  const sharedExpenses = useMemo<TripExpenseWithSplits[]>(() => {
+    const rawExpenses = snapshot.expenses ?? [];
+    const rawSplits = snapshot.expense_splits ?? [];
+    const memberMap = new Map(sharedMembers.map((m) => [m.id, m]));
+    const splitsByExpense = new Map<string, ExpenseSplit[]>();
+    for (const s of rawSplits) {
+      const list = splitsByExpense.get(s.expense_id) ?? [];
+      list.push(s);
+      splitsByExpense.set(s.expense_id, list);
+    }
+    return rawExpenses.map((exp) => ({
+      ...exp,
+      splits: splitsByExpense.get(exp.id) ?? [],
+      paid_by: memberMap.get(exp.paid_by_member_id) ?? null,
+    }));
+  }, [snapshot.expenses, snapshot.expense_splits, sharedMembers]);
+
+  const sharedPhotos = useMemo(
+    () => snapshot.photos ?? [],
+    [snapshot.photos]
+  );
+
+  const photosByBlockId = useMemo(() => {
+    const map: Record<string, typeof sharedPhotos> = {};
+    for (const p of sharedPhotos) {
+      if (!p.place_block_id) continue;
+      if (!map[p.place_block_id]) map[p.place_block_id] = [];
+      map[p.place_block_id].push(p);
+    }
+    return map;
+  }, [sharedPhotos]);
 
   let selectedContext: {
     destination: (typeof trip.destinations)[number];
@@ -189,7 +243,7 @@ export function SharedTripClient({
       />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
           <BreadcrumbNav
             tripTitle={trip.title}
             destinationName={selectedContext?.destination.name}
@@ -200,8 +254,98 @@ export function SharedTripClient({
             }
             onNavigateTrip={() => setSelectedDayId(null)}
           />
+
+          {sharedMembers.length > 0 && (
+            <TripMembersBar
+              tripId={trip.id}
+              members={sharedMembers}
+              readOnly
+            />
+          )}
         </div>
 
+        {/* Read-only Workspace View Switcher */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Shared trip sections"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E8E4DA] bg-[#F7F5EF] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "itinerary"}
+              onClick={() => setActiveTab("itinerary")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "itinerary"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Itinerary</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "splits"}
+              onClick={() => setActiveTab("splits")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "splits"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Expenses &amp; Splits</span>
+              <span className="rounded-full bg-[#F9EAE4] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#B55434]">
+                {sharedMembers.filter((m) => m.is_active).length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "photos"}
+              onClick={() => setActiveTab("photos")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === "photos"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Photos</span>
+              <span className="rounded-full bg-[#EFECE3] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#5C5952]">
+                {sharedPhotos.length}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {activeTab === "splits" ? (
+          <TripSplitsView
+            tripId={trip.id}
+            baseCurrency={trip.default_currency}
+            members={sharedMembers}
+            expenses={sharedExpenses}
+            readOnly
+          />
+        ) : activeTab === "photos" ? (
+          <TripPhotoGallery
+            tripId={trip.id}
+            destinations={trip.destinations}
+            placeBlocks={trip.place_blocks}
+            photos={sharedPhotos}
+            readOnly
+            shareToken={token}
+            onJumpToBlock={(_blockId, dayId) => {
+              if (dayId) setSelectedDayId(dayId);
+              setActiveTab("itinerary");
+            }}
+          />
+        ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <TripHierarchy
@@ -290,6 +434,17 @@ export function SharedTripClient({
                                 </p>
                               ) : null}
 
+                              {(photosByBlockId[item.block.id]?.length ?? 0) > 0 && (
+                                <div className="mt-2.5">
+                                  <PlacePhotoStrip
+                                    photos={photosByBlockId[item.block.id]}
+                                    readOnly
+                                    shareToken={token}
+                                    onOpenGallery={() => setActiveTab("photos")}
+                                  />
+                                </div>
+                              )}
+
                               {item.block.google_maps_url ? (
                                 <a
                                   href={item.block.google_maps_url}
@@ -356,6 +511,7 @@ export function SharedTripClient({
             )}
           </div>
         </div>
+        )}
       </main>
     </div>
   );

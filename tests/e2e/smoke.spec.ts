@@ -94,4 +94,21 @@ test.describe("Koto E2E Smoke Suite", () => {
     expect(text).toContain("Disallow: /dashboard/");
     expect(text).toContain("Disallow: /api/");
   });
+
+  test("enforces auth guards on v2 cloud, members, and expenses API routes", async ({
+    request,
+  }) => {
+    const cloudRes = await request.get("/api/cloud/google/status");
+    expect(cloudRes.status()).toBe(401);
+
+    const membersRes = await request.get(
+      "/api/trips/00000000-0000-0000-0000-000000000000/members"
+    );
+    expect(membersRes.status()).toBe(401);
+
+    const expensesRes = await request.get(
+      "/api/trips/00000000-0000-0000-0000-000000000000/expenses"
+    );
+    expect(expensesRes.status()).toBe(401);
+  });
 });

@@ -5,9 +5,10 @@ Deploy Koto in ~5 minutes on **Supabase Free Tier** + **Vercel Hobby** with **$0
 ## Step 1: Create a Supabase Project (Free Tier)
 
 1. Go to [supabase.com](https://supabase.com) and create a new project on the **Free** plan.
-2. Open the **SQL Editor** and run the two migrations in order:
+2. Open the **SQL Editor** and run the three migrations in order:
    - `supabase/migrations/0001_initial_schema.sql`
    - `supabase/migrations/0002_rls_and_share_rpcs.sql`
+   - `supabase/migrations/0003_members_splits_and_drive.sql`
 3. In **Authentication -> Providers**:
    - Ensure **Email** (password & magic link) is enabled.
    - Optionally enable **Google OAuth** using a free Google Cloud OAuth 2.0 Client ID and set the authorized redirect URI to `https://<your-project-ref>.supabase.co/auth/v1/callback`.
@@ -40,3 +41,19 @@ To activate it:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 3. The workflow runs automatically every 5 days (`0 9 */5 * *`) and can also be triggered manually via **workflow_dispatch**.
+
+## Step 5: (Optional, 3 Minutes) Enable Free Google Drive Photo Vault
+
+Koto works 100% without Google Drive credentials (showing a calm setup card in **Cloud & Storage**). To enable personal Google Drive photo uploads at **$0/month**:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
+2. Enable the **Google Drive API** under **APIs & Services -> Library**.
+3. Configure **OAuth consent screen** (External, Testing or Production) and add the non-sensitive scope `https://www.googleapis.com/auth/drive.file` (plus `userinfo.email`).
+4. Under **Credentials -> Create Credentials -> OAuth client ID** (Web application), add authorized redirect URIs:
+   - `http://localhost:3000/api/cloud/google/callback` (local dev)
+   - `https://<your-vercel-domain>.vercel.app/api/cloud/google/callback` (production)
+5. Generate a 32-byte hex encryption key:
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+6. Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `CLOUD_TOKEN_ENCRYPTION_KEY` to `.env.local` and Vercel Environment Variables.

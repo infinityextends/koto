@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -21,6 +22,8 @@ import {
   ChevronRight,
   Download,
   FileText,
+  HardDrive,
+  Image as ImageIcon,
   Layers,
   Map as MapIcon,
   Package,
@@ -31,12 +34,14 @@ import {
   Pencil,
   Plus,
   Printer,
+  Receipt,
   Share2,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import type {
+  CloudConnectionSummary,
   DayWithTimeline,
   GeocodeResult,
   IngestedPlaceDraft,
@@ -44,8 +49,12 @@ import type {
   TimelineItemWithBlock,
   TransitEstimateResult,
   TransitSegment,
+  TripExpenseWithSplits,
+  TripMember,
+  TripPhoto,
   TripWithTree,
 } from "@/types/domain";
+import type { ExpenseSplitModalProps } from "@/types/contracts";
 import {
   cascadeScheduleTimes,
   generateSortKeyBetween,
@@ -53,11 +62,20 @@ import {
   sortBySortKey,
 } from "@/lib/domain/timelineEngine";
 import { exportTripToMarkdown } from "@/lib/domain/exportEngine";
+import { normalizeCurrency, toMinorUnits } from "@/lib/domain/splitEngine";
 import { WORLD_CURRENCIES } from "@/lib/domain/currencies";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useHistoryStore } from "@/stores/historyStore";
 import { BreadcrumbNav, TripHierarchy } from "@/components/hierarchy";
 import { ShareTripModal } from "@/components/sharing";
+import {
+  ExpenseSplitModal,
+  TripMembersBar,
+  TripSplitsView,
+} from "@/components/splits";
+import { CloudConnectCard } from "@/components/photos/CloudConnectCard";
+import { PlacePhotoUploader } from "@/components/photos/PlacePhotoUploader";
+import { TripPhotoGallery } from "@/components/photos/TripPhotoGallery";
 import {
   DayTimeline,
   DayTimelineDragOverlay,
@@ -83,9 +101,18 @@ function triggerDownload(filename: string, content: string, mime: string) {
 
 export function TripWorkspaceClient({
   initialTrip,
+  initialMembers = [],
+  initialExpenses = [],
+  initialPhotos = [],
+  initialCloudStatus = null,
 }: {
   initialTrip: TripWithTree;
+  initialMembers?: TripMember[];
+  initialExpenses?: TripExpenseWithSplits[];
+  initialPhotos?: TripPhoto[];
+  initialCloudStatus?: CloudConnectionSummary | null;
 }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => ["trip", initialTrip.id], [initialTrip.id]);
 
@@ -130,10 +157,144 @@ export function TripWorkspaceClient({
   const redo = useHistoryStore((s) => s.redo);
 
   // Local UI state
+  const [workspaceTab, setWorkspaceTab] = useState<
+    "itinerary" | "splits" | "photos"
+  >("itinerary");
   const [ingestOpen, setIngestOpen] = useState(false);
   const [editingBlock, setEditingBlock] = useState<PlaceBlock | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [splitModalOpen, setSplitModalOpen] = useState(false);
+  const [splitInitialValues, setSplitInitialValues] =
+    useState<ExpenseSplitModalProps["initialValues"]>(undefined);
+  const [uploadPhotoBlock, setUploadPhotoBlock] = useState<PlaceBlock | null>(
+    null
+  );
+
+  // v2 queries & state: Members, Expenses, Photos, Cloud Status
+  const { data: members = initialMembers } = useQuery<TripMember[]>({
+    queryKey: ["trip-members", trip.id],
+    initialData: initialMembers,
+    queryFn: async () => {
+      const res = await fetch(`/api/trips/${trip.id}/members`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return initialMembers;
+      const json = (await res.json()) as { members?: TripMember[] };
+      return json.members ?? [];
+    },
+    staleTime: 30 * 1000,
+  });
+
+  const { data: expenses = initialExpenses } = useQuery<TripExpenseWithSplits[]>({
+    queryKey: ["trip-expenses", trip.id],
+    initialData: initialExpenses,
+    queryFn: async () => {
+      const res = await fetch(`/api/trips/${trip.id}/expenses`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return initialExpenses;
+      const json = (await res.json()) as {
+        expenses?: TripExpenseWithSplits[];
+      };
+      return json.expenses ?? [];
+    },
+    staleTime: 30 * 1000,
+  });
+
+  const [photos, setPhotos] = useState<TripPhoto[]>(initialPhotos);
+  const [prevInitialPhotos, setPrevInitialPhotos] = useState(initialPhotos);
+  if (initialPhotos !== prevInitialPhotos) {
+    setPrevInitialPhotos(initialPhotos);
+    setPhotos(initialPhotos);
+  }
+
+  const { data: cloudStatus = initialCloudStatus } =
+    useQuery<CloudConnectionSummary | null>({
+      queryKey: ["cloud-google-status"],
+      initialData: initialCloudStatus,
+      queryFn: async () => {
+        const res = await fetch("/api/cloud/google/status", {
+          cache: "no-store",
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as CloudConnectionSummary;
+      },
+      staleTime: 60 * 1000,
+    });
+
+  const photosByBlockId = useMemo(() => {
+    const map: Record<string, TripPhoto[]> = {};
+    for (const p of photos) {
+      if (!p.place_block_id) continue;
+      if (!map[p.place_block_id]) map[p.place_block_id] = [];
+      map[p.place_block_id].push(p);
+    }
+    return map;
+  }, [photos]);
+
+  const activeMemberCount = useMemo(
+    () => members.filter((m) => m.is_active).length,
+    [members]
+  );
+
+  const handleOpenSplitForBlock = useCallback(
+    (block: PlaceBlock) => {
+      const currency = normalizeCurrency(
+        block.cost_currency || trip.default_currency
+      );
+      const amountMinor =
+        block.cost_amount && block.cost_amount > 0
+          ? toMinorUnits(block.cost_amount, currency)
+          : undefined;
+      setSplitInitialValues({
+        title: block.title,
+        amountMinor,
+        currency,
+        category:
+          block.category === "food" ||
+          block.category === "cafe" ||
+          block.category === "stay" ||
+          block.category === "transit" ||
+          block.category === "sightseeing" ||
+          block.category === "shopping" ||
+          block.category === "activity"
+            ? block.category
+            : "other",
+        dayId: activeDayId,
+        placeBlockId: block.id,
+      });
+      setSplitModalOpen(true);
+    },
+    [activeDayId, trip.default_currency]
+  );
+
+  const handleOpenSplitForTransit = useCallback(
+    (segment: TransitSegment, fromBlock: PlaceBlock, toBlock: PlaceBlock) => {
+      const currency = normalizeCurrency(
+        segment.cost_currency || trip.default_currency
+      );
+      const amountMinor =
+        segment.cost_amount && segment.cost_amount > 0
+          ? toMinorUnits(segment.cost_amount, currency)
+          : undefined;
+      setSplitInitialValues({
+        title:
+          segment.line_name?.trim() ||
+          `${fromBlock.title} → ${toBlock.title}`,
+        amountMinor,
+        currency,
+        category: "transit",
+        dayId: segment.day_id,
+        transitSegmentId: segment.id.startsWith("pending-")
+          ? null
+          : segment.id,
+      });
+      setSplitModalOpen(true);
+    },
+    [trip.default_currency]
+  );
 
   // Edit Trip / City / Day modal state
   const [tripEditOpen, setTripEditOpen] = useState(false);
@@ -1347,6 +1508,147 @@ export function TripWorkspaceClient({
           </div>
         </div>
 
+        {/* v2 Editorial Workspace Switcher + Trip Members Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E4DA] bg-[#F7F5EF] px-4 py-2 no-print">
+          <div
+            role="tablist"
+            aria-label="Trip workspace sections"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E8E4DA] bg-[#FAF9F5] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === "itinerary"}
+              onClick={() => setWorkspaceTab("itinerary")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                workspaceTab === "itinerary"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Itinerary</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === "splits"}
+              onClick={() => setWorkspaceTab("splits")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                workspaceTab === "splits"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Expenses &amp; Splits</span>
+              <span className="rounded-full bg-[#F9EAE4] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#B55434]">
+                {activeMemberCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={workspaceTab === "photos"}
+              onClick={() => setWorkspaceTab("photos")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                workspaceTab === "photos"
+                  ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
+                  : "text-[#5C5952] hover:text-[#1F1E1C]"
+              }`}
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
+              <span>Photos</span>
+              <span className="rounded-full bg-[#EFECE3] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#5C5952]">
+                {photos.length}
+              </span>
+              <span
+                title={
+                  cloudStatus?.status === "verified"
+                    ? "Google Drive verified"
+                    : "Google Drive not connected"
+                }
+                className={`h-1.5 w-1.5 rounded-full ${
+                  cloudStatus?.status === "verified"
+                    ? "bg-[#38664D]"
+                    : "bg-[#C9C3B5]"
+                }`}
+              />
+            </button>
+          </div>
+
+          <TripMembersBar
+            tripId={trip.id}
+            members={members}
+            readOnly={readOnly}
+            onMembersChanged={() =>
+              void queryClient.invalidateQueries({
+                queryKey: ["trip-members", trip.id],
+              })
+            }
+          />
+        </div>
+
+        {workspaceTab === "splits" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+            <div className="mx-auto max-w-5xl">
+              <TripSplitsView
+                tripId={trip.id}
+                baseCurrency={trip.default_currency}
+                members={members}
+                expenses={expenses}
+                readOnly={readOnly}
+                onRefresh={() =>
+                  void queryClient.invalidateQueries({
+                    queryKey: ["trip-expenses", trip.id],
+                  })
+                }
+              />
+            </div>
+          </div>
+        ) : workspaceTab === "photos" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+            <div className="mx-auto max-w-6xl space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8E4DA] bg-[#FFFFFF] px-4 py-3">
+                <div className="flex items-center gap-2.5 text-xs text-[#5C5952]">
+                  <HardDrive className="h-4 w-4 text-[#C96442]" strokeWidth={1.5} />
+                  <span>
+                    {cloudStatus?.connected
+                      ? `Google Drive connected (${cloudStatus.accountEmail ?? "verified"})`
+                      : "Connect your personal Google Drive to upload & sync trip photos"}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setCloudModalOpen(true)}
+                >
+                  Cloud &amp; Storage
+                </Button>
+              </div>
+
+              <TripPhotoGallery
+                tripId={trip.id}
+                destinations={trip.destinations}
+                placeBlocks={trip.place_blocks}
+                photos={photos}
+                readOnly={readOnly}
+                onPhotosChanged={() => router.refresh()}
+                onJumpToBlock={(placeBlockId, dayId) => {
+                  if (dayId) {
+                    setActiveDayId(dayId);
+                  }
+                  setSelectedBlockId(placeBlockId);
+                  setWorkspaceTab("itinerary");
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+        <>
         {/* 3-Pane Adaptive & Resizable Workspace */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Left Pane: Collapsible Country -> City -> Day Tree Rail */}
@@ -1494,6 +1796,11 @@ export function TripWorkspaceClient({
                     setMobileSheetTab("map");
                   }}
                   onOpenIngest={() => setIngestOpen(true)}
+                  photosByBlockId={photosByBlockId}
+                  onSplitBlockCost={handleOpenSplitForBlock}
+                  onSplitTransitCost={handleOpenSplitForTransit}
+                  onOpenPhotoGallery={() => setWorkspaceTab("photos")}
+                  onQuickUploadPhoto={(b) => setUploadPhotoBlock(b)}
                 />
               ) : (
                 <div className="space-y-4">
@@ -1818,6 +2125,8 @@ export function TripWorkspaceClient({
             </div>
           </div>
         )}
+        </>
+        )}
       </div>
 
       <DragOverlay dropAnimation={null}>
@@ -1848,7 +2157,73 @@ export function TripWorkspaceClient({
           if (!open) setEditingBlock(null);
         }}
         onSave={handleSaveEditedBlock}
+        tripId={trip.id}
+        photos={editingBlock ? (photosByBlockId[editingBlock.id] ?? []) : []}
+        onOpenPhotoGallery={() => setWorkspaceTab("photos")}
+        onPhotosUploaded={(uploaded) => {
+          setPhotos((prev) => [...uploaded, ...prev]);
+          router.refresh();
+        }}
       />
+
+      {!readOnly && (
+        <ExpenseSplitModal
+          tripId={trip.id}
+          baseCurrency={trip.default_currency}
+          members={members}
+          open={splitModalOpen}
+          onOpenChange={setSplitModalOpen}
+          initialValues={splitInitialValues}
+          onSaved={() => {
+            void queryClient.invalidateQueries({
+              queryKey: ["trip-expenses", trip.id],
+            });
+          }}
+        />
+      )}
+
+      <Dialog
+        open={Boolean(uploadPhotoBlock)}
+        onOpenChange={(open) => {
+          if (!open) setUploadPhotoBlock(null);
+        }}
+        title={
+          uploadPhotoBlock
+            ? `Upload photos · ${uploadPhotoBlock.title}`
+            : "Upload photos"
+        }
+        description="Photos are stored directly in your personal Google Drive Koto Trips folder."
+      >
+        {uploadPhotoBlock && (
+          <PlacePhotoUploader
+            tripId={trip.id}
+            destinationId={uploadPhotoBlock.destination_id}
+            dayId={activeDayId}
+            placeBlockId={uploadPhotoBlock.id}
+            onUploaded={(uploaded) => {
+              setPhotos((prev) => [...uploaded, ...prev]);
+              setUploadPhotoBlock(null);
+              router.refresh();
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        open={cloudModalOpen}
+        onOpenChange={setCloudModalOpen}
+        title="Cloud & Storage"
+        description="Connect your personal Google Drive to store trip photos at $0 cost."
+      >
+        <CloudConnectCard
+          status={cloudStatus}
+          onStatusChanged={() => {
+            void queryClient.invalidateQueries({
+              queryKey: ["cloud-google-status"],
+            });
+          }}
+        />
+      </Dialog>
 
       {isOwner && (
         <ShareTripModal

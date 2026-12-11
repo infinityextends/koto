@@ -1,7 +1,17 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getCloudConnectionSummary } from "@/lib/repositories/cloudRepository";
+import { listTripExpenses } from "@/lib/repositories/expenseRepository";
+import { listTripMembers } from "@/lib/repositories/memberRepository";
+import { listTripPhotos } from "@/lib/repositories/photoRepository";
 import { getTripTree } from "@/lib/repositories/tripRepository";
+import type {
+  CloudConnectionSummary,
+  TripExpenseWithSplits,
+  TripMember,
+  TripPhoto,
+} from "@/types/domain";
 import { TripWorkspaceClient } from "./TripWorkspaceClient";
 
 export const metadata: Metadata = {
@@ -33,5 +43,25 @@ export default async function TripPage({
     notFound();
   }
 
-  return <TripWorkspaceClient initialTrip={trip} />;
+  const [initialMembers, initialExpenses, initialPhotos, initialCloudStatus] =
+    await Promise.all([
+      listTripMembers(supabase, tripId).catch((): TripMember[] => []),
+      listTripExpenses(supabase, tripId).catch(
+        (): TripExpenseWithSplits[] => []
+      ),
+      listTripPhotos(supabase, tripId).catch((): TripPhoto[] => []),
+      getCloudConnectionSummary(supabase, user.id).catch(
+        (): CloudConnectionSummary | null => null
+      ),
+    ]);
+
+  return (
+    <TripWorkspaceClient
+      initialTrip={trip}
+      initialMembers={initialMembers}
+      initialExpenses={initialExpenses}
+      initialPhotos={initialPhotos}
+      initialCloudStatus={initialCloudStatus}
+    />
+  );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Compass,
+  HardDrive,
   Lock,
   LogOut,
   Menu,
@@ -15,7 +16,8 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { Badge, ToastViewport, cn, toast } from "@/components/ui";
+import { CloudConnectCard } from "@/components/photos/CloudConnectCard";
+import { Badge, Dialog, ToastViewport, cn, toast } from "@/components/ui";
 
 export function AppShell({
   userEmail,
@@ -32,6 +34,7 @@ export function AppShell({
   const toggleSidebar = useWorkspaceStore((s) => s.toggleSidebar);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -98,6 +101,22 @@ export function AppShell({
             <Compass className="h-4 w-4 shrink-0 text-[#C96442]" strokeWidth={1.5} />
             {!isSidebarCollapsed ? <span>All Trips</span> : null}
           </Link>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setCloudModalOpen(true);
+            }}
+            title="Cloud & Storage"
+            className={cn(
+              "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-sm font-medium text-[#5C5952] transition-colors hover:bg-[#EFECE3] hover:text-[#1F1E1C]",
+              isSidebarCollapsed && "justify-center px-0"
+            )}
+          >
+            <HardDrive className="h-4 w-4 shrink-0 text-[#8C887E]" strokeWidth={1.5} />
+            {!isSidebarCollapsed ? <span>Cloud &amp; Storage</span> : null}
+          </button>
         </nav>
       </div>
 
@@ -199,6 +218,15 @@ export function AppShell({
 
         <main className="min-w-0 flex-1">{children}</main>
       </div>
+
+      <Dialog
+        open={cloudModalOpen}
+        onOpenChange={setCloudModalOpen}
+        title="Cloud & Storage"
+        description="Connect your personal Google Drive to store trip photos at $0 cost."
+      >
+        <CloudConnectCard />
+      </Dialog>
 
       <ToastViewport />
     </div>

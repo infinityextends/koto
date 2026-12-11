@@ -18,6 +18,11 @@ Every table in `supabase/migrations/0001_initial_schema.sql` has `ENABLE ROW LEV
 | `trip_collaborators` | Yes | `can_read_trip(trip_id)` | `is_trip_owner(trip_id)` |
 | `share_links` | Yes | `is_trip_owner(trip_id)` | `is_trip_owner(trip_id)` |
 | `transit_route_cache` | Yes | Authenticated users | Authenticated users |
+| `trip_members` | Yes | `can_read_trip(trip_id)` | `can_write_trip(trip_id)` |
+| `trip_expenses` | Yes | `can_read_trip(trip_id)` | `can_write_trip(trip_id)` |
+| `expense_splits` | Yes | `can_read_trip(trip_id)` | `can_write_trip(trip_id)` |
+| `trip_photos` | Yes | `can_read_trip(trip_id)` | `can_write_trip(trip_id)` |
+| `user_cloud_connections` | Yes | Owner only (`auth.uid() = user_id`) | Owner only (`auth.uid() = user_id`) |
 
 ## 2. Client / Server Boundary
 
@@ -42,3 +47,10 @@ Every outbound server `fetch()` in `/api/ingest` passes through `ssrfGuard`:
 
 - `src/app/robots.ts` disallows crawling of `/trip/`, `/share/`, `/dashboard/`, and `/api/`.
 - `/share/[token]` exports `robots: { index: false, follow: false }` metadata (`<meta name="robots" content="noindex, nofollow" />`) so shared itinerary links are never indexed.
+
+## 6. Google Drive OAuth, AES-256-GCM Token Encryption & Media Proxy
+
+- **AES-256-GCM Token Encryption (`src/lib/security/tokenCrypto.ts`)**: Google OAuth `access_token` and `refresh_token` are encrypted server-side using Node's `crypto` (`aes-256-gcm` with a random 12-byte IV and 16-byte authentication tag, encoded as `iv.tag.ciphertext`) keyed by `process.env.CLOUD_TOKEN_ENCRYPTION_KEY` (64 hex chars / 32 bytes). `tokenCrypto.ts` imports `server-only` and `GOOGLE_CLIENT_SECRET` is strictly server-side.
+- **Zero Token Exposure**: `user_cloud_connections` is locked to `auth.uid() = user_id` only, is never included in `get_shared_trip_snapshot`, and `/api/cloud/google/status` returns only a safe `CloudConnectionSummary` DTO (email, quota, status, root folder URL — never encrypted or plaintext tokens).
+- **Least-Privilege `drive.file` Scope**: Koto requests only `https://www.googleapis.com/auth/drive.file` and `https://www.googleapis.com/auth/userinfo.email`, meaning Koto can only access folders and files it created—never the user's personal Drive files. OAuth `state` is HMAC-SHA256 signed and bound to `userId` + `returnTo` to prevent CSRF.
+- **Media Proxy Authorization (`/api/photos/[photoId]/media`)**: Rather than making Google Drive files public, Koto streams image bytes server-side using the photo owner's decrypted token only after verifying either `can_read_trip` for the authenticated user or a valid, unrevoked, unexpired `shareToken` via `get_shared_trip_snapshot`.

@@ -123,6 +123,11 @@ export function DayTimeline({
   onHoverBlock,
   onFocusBlockOnMap,
   onOpenIngest,
+  photosByBlockId,
+  onSplitBlockCost,
+  onSplitTransitCost,
+  onOpenPhotoGallery,
+  onQuickUploadPhoto,
 }: DayTimelineStudioProps & DayTimelineExtraProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(day.title);
@@ -433,6 +438,10 @@ export function DayTimeline({
                         onReturnToVault={onRemoveFromDay}
                         onMoveToDay={onMoveToDay}
                         onEditBlock={onEditBlock}
+                        photos={photosByBlockId?.[item.block.id] ?? []}
+                        onSplitCost={onSplitBlockCost}
+                        onOpenPhotoGallery={onOpenPhotoGallery}
+                        onQuickUploadPhoto={onQuickUploadPhoto}
                       />
 
                       {nextItem && seg && (
@@ -451,6 +460,7 @@ export function DayTimeline({
                                 }
                               : undefined
                           }
+                          onSplitCost={onSplitTransitCost}
                         />
                       )}
                     </div>

@@ -17,9 +17,11 @@ import {
   Link2,
   MapPin,
   MoreHorizontal,
+  Receipt,
   Ticket,
 } from "lucide-react";
 import type { TimelineBlockCardProps } from "@/types/contracts";
+import { PlacePhotoStrip } from "@/components/photos/PlacePhotoStrip";
 import { SourceLinksList } from "@/components/vault/SourceLinksList";
 import {
   BOOKING_META,
@@ -40,6 +42,10 @@ export function TimelineBlockCard({
   onReturnToVault,
   onMoveToDay,
   onEditBlock,
+  photos = [],
+  onSplitCost,
+  onOpenPhotoGallery,
+  onQuickUploadPhoto,
 }: TimelineBlockCardProps) {
   const {
     attributes,
@@ -226,6 +232,19 @@ export function TimelineBlockCard({
                     }`}
                   >
                     <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} />
+                  </button>
+                )}
+
+                {!readOnly && onSplitCost && (
+                  <button
+                    type="button"
+                    onClick={() => onSplitCost(block)}
+                    title="Split cost with trip members"
+                    aria-label={`Split cost for ${block.title}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#E8E4DA] bg-[#FAF9F5] px-2 py-1 text-[11px] font-medium text-[#5C5952] transition-colors hover:border-[#C96442]/50 hover:bg-[#F9EAE4] hover:text-[#C96442]"
+                  >
+                    <Receipt className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Split</span>
                   </button>
                 )}
 
@@ -492,6 +511,24 @@ export function TimelineBlockCard({
                         #{tag}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {(photos.length > 0 || (!readOnly && onQuickUploadPhoto)) && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E8E4DA] bg-[#FAF9F5] px-3 py-2">
+                    <span className="text-[11px] font-medium text-[#5C5952]">
+                      Photos {photos.length > 0 ? `(${photos.length})` : ""}
+                    </span>
+                    <PlacePhotoStrip
+                      photos={photos}
+                      readOnly={readOnly}
+                      onOpenGallery={onOpenPhotoGallery}
+                      onQuickUpload={
+                        onQuickUploadPhoto
+                          ? () => onQuickUploadPhoto(block)
+                          : undefined
+                      }
+                    />
                   </div>
                 )}
 

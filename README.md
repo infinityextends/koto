@@ -46,9 +46,11 @@ Planning a real trip usually turns into chaos across five different apps:
 - View your **Place Vault** and **MapLibre GL Live Map** (OpenFreeMap Positron vector tiles) **side-by-side** with numbered terracotta pins and dashed route polylines.
 - Drag the vertical split dividers to resize any panel, or collapse rails for deep focus.
 
-### 5. Multi-Currency Budgeting & Private Capability Sharing
+### 5. Multi-Currency Budgeting, Splitwise Settlement & Private Capability Sharing
 - Track budgets across **42 world currencies** (`INR`, `USD`, `EUR`, `GBP`, `JPY`, `AED`, `SGD`, `THB`, and more) rolled up from **Stop → Day → City → Trip**.
-- **Private by default**: protected by Postgres Row-Level Security (RLS) on all 10 tables and `noindex, nofollow` metadata.
+- **Trip Members & Splitwise Ledger**: Add companions (with optional payment handles like UPI/PayPal), log expenses directly from any Timeline Block or Transit Connector, split by **Equal**, **Exact**, **Percentage**, or **Shares**, fetch optional live FX rates via **Frankfurter API**, and settle up with greedy minimum-transfer debt simplification.
+- **Personal Google Drive Photo Vault**: Connect your own Google Drive via the least-privilege `drive.file` scope. Koto auto-organizes uploads into `Koto Trips / {Trip} / {City} / {Place}` at **$0/month** storage cost and streams photos to authorized viewers via a secure server proxy.
+- **Private by default**: protected by Postgres Row-Level Security (RLS) on all 15 tables and `noindex, nofollow` metadata.
 - Generate **Can View** or **Can Edit** capability links with optional expiry and **1-click Revoke**—raw tokens are never stored in plaintext (SHA-256 `token_hash` only).
 - Export any trip to **Markdown (`.md`)**, **JSON (`.json`)**, or **Print-Friendly View**.
 
@@ -64,6 +66,8 @@ Planning a real trip usually turns into chaos across five different apps:
 | Geocoding | Photon (`photon.komoot.io`) + Nominatim fallback | $0/mo |
 | Routing & Transit | OSRM (`router.project-osrm.org`) + Postgres `transit_route_cache` + Haversine fallback | $0/mo |
 | URL Ingestion | `cheerio` + `@mozilla/readability` + `linkedom` (+ optional `GEMINI_API_KEY`) | $0/mo |
+| Photo Storage | User's own Google Drive (`drive.file` scope, AES-256-GCM encrypted OAuth tokens) | $0/mo |
+| FX Rates | Frankfurter API (`api.frankfurter.app`) + manual rate entry | $0/mo |
 | Styling & Motion | Tailwind CSS v4, `lucide-react`, `framer-motion`, `@dnd-kit/*`, `fractional-indexing` | $0/mo |
 | Testing | Vitest, Testing Library, Playwright | $0/mo |
 
@@ -84,8 +88,9 @@ Planning a real trip usually turns into chaos across five different apps:
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `NEXT_PUBLIC_APP_URL` (`http://localhost:3000`)
    - *(Optional)* `GEMINI_API_KEY` — enhances unstructured multi-place text extraction; 100% functional without it.
+   - *(Optional)* `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CLOUD_TOKEN_ENCRYPTION_KEY` — enables personal Google Drive Photo Vault; see [Deployment Guide](docs/DEPLOYMENT.md).
 3. **Apply database migrations**:
-   Run [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) and [`supabase/migrations/0002_rls_and_share_rpcs.sql`](supabase/migrations/0002_rls_and_share_rpcs.sql) in your Supabase SQL Editor.
+   Run [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql), [`supabase/migrations/0002_rls_and_share_rpcs.sql`](supabase/migrations/0002_rls_and_share_rpcs.sql), and [`supabase/migrations/0003_members_splits_and_drive.sql`](supabase/migrations/0003_members_splits_and_drive.sql) in your Supabase SQL Editor.
 4. **Start the development server**:
    ```bash
    npm run dev

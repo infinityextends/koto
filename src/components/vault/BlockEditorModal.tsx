@@ -21,6 +21,8 @@ import {
   type SourceLink,
 } from "@/types/domain";
 import type { BlockEditorModalProps } from "@/types/contracts";
+import { PlacePhotoStrip } from "@/components/photos/PlacePhotoStrip";
+import { PlacePhotoUploader } from "@/components/photos/PlacePhotoUploader";
 import { SourceLinksList } from "./SourceLinksList";
 import { BOOKING_META, CATEGORY_META } from "./categoryStyles";
 
@@ -30,6 +32,10 @@ export function BlockEditorModal({
   open,
   onOpenChange,
   onSave,
+  tripId,
+  photos = [],
+  onOpenPhotoGallery,
+  onPhotosUploaded,
 }: BlockEditorModalProps) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<PlaceCategory>("other");
@@ -56,6 +62,7 @@ export function BlockEditorModal({
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploaderOpen, setUploaderOpen] = useState(false);
 
   const syncKey = open && block ? `${block.id}:${block.updated_at}` : "";
   const [prevSyncKey, setPrevSyncKey] = useState("");
@@ -85,6 +92,7 @@ export function BlockEditorModal({
     setGeoQuery("");
     setGeoResults([]);
     setErrorMsg(null);
+    setUploaderOpen(false);
   } else if (!open && prevSyncKey !== "") {
     setPrevSyncKey("");
   }
@@ -512,6 +520,37 @@ export function BlockEditorModal({
               className="w-full rounded-xl border border-[#DDD8CC] bg-[#FAF9F5] px-3 py-2 text-sm text-[#1F1E1C] placeholder:text-[#8C887E] focus:border-[#C96442] focus:bg-[#FFFFFF] focus:outline-none"
             />
           </div>
+
+          {/* Place Photos */}
+          {tripId && block && (
+            <div className="rounded-xl border border-[#E8E4DA] bg-[#F7F5EF] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#5C5952]">
+                  Place Photos {photos.length > 0 ? `(${photos.length})` : ""}
+                </span>
+                <PlacePhotoStrip
+                  photos={photos}
+                  onOpenGallery={(photoId) => {
+                    onOpenChange(false);
+                    onOpenPhotoGallery?.(photoId);
+                  }}
+                  onQuickUpload={() => setUploaderOpen((v) => !v)}
+                />
+              </div>
+
+              {uploaderOpen && (
+                <PlacePhotoUploader
+                  tripId={tripId}
+                  destinationId={destinationId || null}
+                  placeBlockId={block.id}
+                  onUploaded={(uploaded) => {
+                    onPhotosUploaded?.(uploaded);
+                    setUploaderOpen(false);
+                  }}
+                />
+              )}
+            </div>
+          )}
 
           {/* Source Links */}
           <div>

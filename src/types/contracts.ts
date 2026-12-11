@@ -2,11 +2,14 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react
 import { z } from "zod";
 import {
   BOOKING_STATUSES,
+  EXPENSE_CATEGORIES,
   PLACE_CATEGORIES,
   SHARE_PERMISSIONS,
   SOURCE_PLATFORMS,
+  SPLIT_TYPES,
   TRANSIT_MODES,
   type BudgetSummary,
+  type CloudConnectionSummary,
   type CollaboratorSummary,
   type DayWithTimeline,
   type DestinationWithDays,
@@ -23,6 +26,9 @@ import {
   type TransitEstimateResult,
   type TransitMode,
   type TransitSegment,
+  type TripExpenseWithSplits,
+  type TripMember,
+  type TripPhoto,
   type TripWithTree,
 } from "./domain";
 import type { TripRow } from "./database";
@@ -189,6 +195,94 @@ export const UpsertTransitSegmentSchema = z.object({
 });
 
 // ============================================================================
+// Koto v2 Zod Schemas: Members, Expenses, Splits & Google Drive Photo Vault
+// ============================================================================
+
+export const CreateTripMemberSchema = z.object({
+  display_name: z.string().trim().min(1).max(80),
+  email: z.string().trim().email().max(160).nullable().optional(),
+  payment_handle: z.string().trim().max(120).nullable().optional(),
+  avatar_color: z.string().trim().max(24).default("#F9EAE4"),
+  avatar_emoji: z.string().trim().max(16).nullable().default("✦"),
+  user_id: z.string().uuid().nullable().optional(),
+});
+
+export const UpdateTripMemberSchema = CreateTripMemberSchema.partial().extend({
+  is_active: z.boolean().optional(),
+});
+
+export const SplitParticipantInputSchema = z.object({
+  memberId: z.string().uuid(),
+  exactAmountMinor: z.number().int().min(0).optional(),
+  percentage: z.number().min(0).max(100).optional(),
+  shares: z.number().positive().max(1000).optional(),
+});
+
+export const CreateExpenseSchema = z.object({
+  day_id: z.string().uuid().nullable().optional(),
+  place_block_id: z.string().uuid().nullable().optional(),
+  transit_segment_id: z.string().uuid().nullable().optional(),
+  title: z.string().trim().min(1).max(160),
+  category: z.enum(EXPENSE_CATEGORIES).default("other"),
+  paid_by_member_id: z.string().uuid(),
+  amount_minor: z.number().int().positive(),
+  currency: z.string().trim().min(3).max(6).default("JPY"),
+  fx_rate_to_base: z.number().positive().default(1),
+  split_type: z.enum(SPLIT_TYPES).default("equal"),
+  expense_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().max(2000).nullable().optional(),
+  is_settlement: z.boolean().default(false),
+  receipt_photo_id: z.string().uuid().nullable().optional(),
+  participants: z.array(SplitParticipantInputSchema).min(1),
+});
+
+export const UpdateExpenseSchema = CreateExpenseSchema.partial();
+
+export const FxRateQuerySchema = z.object({
+  from: z.string().trim().min(3).max(6).transform((s) => s.toUpperCase()),
+  to: z.string().trim().min(3).max(6).transform((s) => s.toUpperCase()),
+});
+
+export const UploadSessionRequestSchema = z.object({
+  tripId: z.string().uuid(),
+  destinationId: z.string().uuid().nullable().optional(),
+  dayId: z.string().uuid().nullable().optional(),
+  placeBlockId: z.string().uuid().nullable().optional(),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(1).max(120),
+  sizeBytes: z.number().int().nonnegative().optional(),
+});
+
+export const CompletePhotoUploadSchema = z.object({
+  tripId: z.string().uuid(),
+  destinationId: z.string().uuid().nullable().optional(),
+  dayId: z.string().uuid().nullable().optional(),
+  placeBlockId: z.string().uuid().nullable().optional(),
+  driveFileId: z.string().trim().min(1).max(255),
+  driveFolderId: z.string().trim().min(1).max(255),
+  driveWebViewLink: z.string().url().nullable().optional(),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(1).max(120),
+  sizeBytes: z.number().int().nonnegative().nullable().optional(),
+  width: z.number().int().positive().nullable().optional(),
+  height: z.number().int().positive().nullable().optional(),
+  caption: z.string().max(1000).nullable().optional(),
+  takenAt: z.string().nullable().optional(),
+  isCover: z.boolean().optional(),
+});
+
+export const SyncDriveFolderSchema = z.object({
+  tripId: z.string().uuid(),
+  destinationId: z.string().uuid().nullable().optional(),
+  placeBlockId: z.string().uuid().nullable().optional(),
+});
+
+export const UpdatePhotoSchema = z.object({
+  caption: z.string().max(1000).nullable().optional(),
+  is_cover: z.boolean().optional(),
+});
+
+// ============================================================================
 // Shared UI & Feature Component Prop Contracts (Wave 1 Boundaries)
 // ============================================================================
 
@@ -305,6 +399,15 @@ export interface DayTimelineStudioProps {
     patch: Partial<TransitSegment>
   ) => void;
   onReestimateTransit?: (segment: TransitSegment) => Promise<TransitEstimateResult | void>;
+  photosByBlockId?: Record<string, TripPhoto[]>;
+  onSplitBlockCost?: (block: PlaceBlock) => void;
+  onSplitTransitCost?: (
+    segment: TransitSegment,
+    fromBlock: PlaceBlock,
+    toBlock: PlaceBlock
+  ) => void;
+  onOpenPhotoGallery?: (photoId?: string) => void;
+  onQuickUploadPhoto?: (block: PlaceBlock) => void;
 }
 
 export interface TimeGutterProps {
@@ -327,6 +430,10 @@ export interface TimelineBlockCardProps {
   onReturnToVault?: (itemId: string) => void;
   onMoveToDay?: (itemId: string, targetDayId: string) => void;
   onEditBlock?: (block: PlaceBlock) => void;
+  photos?: TripPhoto[];
+  onSplitCost?: (block: PlaceBlock) => void;
+  onOpenPhotoGallery?: (photoId?: string) => void;
+  onQuickUploadPhoto?: (block: PlaceBlock) => void;
 }
 
 export interface TransitConnectorProps {
@@ -339,6 +446,11 @@ export interface TransitConnectorProps {
     patch: Partial<TransitSegment>
   ) => void;
   onReestimate?: (segment: TransitSegment) => Promise<void>;
+  onSplitCost?: (
+    segment: TransitSegment,
+    fromBlock: PlaceBlock,
+    toBlock: PlaceBlock
+  ) => void;
 }
 
 export interface ItineraryMapProps {
@@ -381,6 +493,10 @@ export interface BlockEditorModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (blockId: string, patch: Partial<PlaceBlock>) => Promise<void>;
+  tripId?: string;
+  photos?: TripPhoto[];
+  onOpenPhotoGallery?: (photoId?: string) => void;
+  onPhotosUploaded?: (photos: TripPhoto[]) => void;
 }
 
 export interface SourceLinksListProps {
@@ -389,9 +505,81 @@ export interface SourceLinksListProps {
   onChange?: (links: SourceLink[]) => void;
 }
 
+export interface TripMembersBarProps {
+  tripId: string;
+  members: TripMember[];
+  readOnly?: boolean;
+  onMembersChanged?: () => void;
+}
+
+export interface ExpenseSplitModalProps {
+  tripId: string;
+  baseCurrency: string;
+  members: TripMember[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  initialValues?: {
+    title?: string;
+    amountMinor?: number;
+    currency?: string;
+    category?: TripExpenseWithSplits["category"];
+    dayId?: string | null;
+    placeBlockId?: string | null;
+    transitSegmentId?: string | null;
+  };
+  editingExpense?: TripExpenseWithSplits | null;
+  onSaved?: () => void;
+}
+
+export interface TripSplitsViewProps {
+  tripId: string;
+  baseCurrency: string;
+  members: TripMember[];
+  expenses: TripExpenseWithSplits[];
+  readOnly?: boolean;
+  onRefresh?: () => void;
+}
+
+export interface CloudConnectCardProps {
+  status?: CloudConnectionSummary | null;
+  onStatusChanged?: () => void;
+}
+
+export interface PlacePhotoUploaderProps {
+  tripId: string;
+  destinationId?: string | null;
+  dayId?: string | null;
+  placeBlockId?: string | null;
+  folderPathLabel?: string;
+  onUploaded?: (photos: TripPhoto[]) => void;
+}
+
+export interface PlacePhotoStripProps {
+  photos: TripPhoto[];
+  readOnly?: boolean;
+  shareToken?: string;
+  onOpenGallery?: (photoId?: string) => void;
+  onQuickUpload?: () => void;
+}
+
+export interface TripPhotoGalleryProps {
+  tripId: string;
+  destinations: DestinationWithDays[];
+  placeBlocks: PlaceBlock[];
+  photos: TripPhoto[];
+  readOnly?: boolean;
+  shareToken?: string;
+  onPhotosChanged?: () => void;
+  onJumpToBlock?: (placeBlockId: string, dayId?: string | null) => void;
+}
+
 export type {
+  CloudConnectionSummary,
   ShareLinkSummary,
   CollaboratorSummary,
   SharedTripSnapshot,
   TransitMode,
+  TripExpenseWithSplits,
+  TripMember,
+  TripPhoto,
 };

@@ -1,10 +1,14 @@
+import { computeSplits } from "./splitEngine";
 import { generateInitialSortKeys } from "./timelineEngine";
 import type {
   DestinationRow,
+  ExpenseSplitRow,
   ItineraryDayRow,
   PlaceBlockRow,
   TimelineItemRow,
   TransitSegmentRow,
+  TripExpenseRow,
+  TripMemberRow,
   TripRow,
 } from "@/types/database";
 
@@ -15,6 +19,9 @@ export interface DemoJapanTripSeed {
   place_blocks: PlaceBlockRow[];
   timeline_items: TimelineItemRow[];
   transit_segments: TransitSegmentRow[];
+  members: TripMemberRow[];
+  expenses: TripExpenseRow[];
+  expense_splits: ExpenseSplitRow[];
 }
 
 /**
@@ -560,6 +567,151 @@ export function buildDemoJapanTripSeed(ownerId: string): DemoJapanTripSeed {
     },
   ];
 
+  const memberYouId = crypto.randomUUID();
+  const memberAaravId = crypto.randomUUID();
+  const memberMeeraId = crypto.randomUUID();
+
+  const members: TripMemberRow[] = [
+    {
+      id: memberYouId,
+      trip_id: tripId,
+      user_id: ownerId,
+      display_name: "You",
+      email: null,
+      payment_handle: "you@upi",
+      avatar_color: "#F9EAE4",
+      avatar_emoji: "🍁",
+      is_active: true,
+      created_at: now,
+    },
+    {
+      id: memberAaravId,
+      trip_id: tripId,
+      user_id: null,
+      display_name: "Aarav",
+      email: null,
+      payment_handle: "aarav@upi",
+      avatar_color: "#EBF2EE",
+      avatar_emoji: "🍜",
+      is_active: true,
+      created_at: now,
+    },
+    {
+      id: memberMeeraId,
+      trip_id: tripId,
+      user_id: null,
+      display_name: "Meera",
+      email: null,
+      payment_handle: "meera@upi",
+      avatar_color: "#EFECE3",
+      avatar_emoji: "⛩️",
+      is_active: true,
+      created_at: now,
+    },
+  ];
+
+  const participantInputs = [
+    { memberId: memberYouId },
+    { memberId: memberAaravId },
+    { memberId: memberMeeraId },
+  ];
+
+  const demoExpenseSpecs: Array<{
+    title: string;
+    category: TripExpenseRow["category"];
+    paidBy: string;
+    amountMinor: number;
+    date: string;
+    dayId: string | null;
+    notes: string;
+  }> = [
+    {
+      title: "Shinkansen Nozomi Tickets (Tokyo → Kyoto)",
+      category: "transit",
+      paidBy: memberYouId,
+      amountMinor: 42540,
+      date: "2026-11-15",
+      dayId: day3Id,
+      notes: "3 reserved seats on SmartEX",
+    },
+    {
+      title: "Ichiran Ramen Shibuya",
+      category: "food",
+      paidBy: memberAaravId,
+      amountMinor: 3600,
+      date: "2026-11-12",
+      dayId: day1Id,
+      notes: "Late-night tonkotsu bowls + extra chashu",
+    },
+    {
+      title: "Kyoto Higashiyama Ryokan",
+      category: "stay",
+      paidBy: memberYouId,
+      amountMinor: 66000,
+      date: "2026-11-15",
+      dayId: day3Id,
+      notes: "2 nights tatami room + kaiseki breakfast",
+    },
+    {
+      title: "TeamLab Planets Tokyo Tickets",
+      category: "activity",
+      paidBy: memberMeeraId,
+      amountMinor: 11400,
+      date: "2026-11-13",
+      dayId: day2Id,
+      notes: "3 timed-entry passes",
+    },
+    {
+      title: "Shibuya Izakaya & Yakitori",
+      category: "food",
+      paidBy: memberAaravId,
+      amountMinor: 9300,
+      date: "2026-11-12",
+      dayId: day1Id,
+      notes: "Skewers, highballs & otsumami",
+    },
+  ];
+
+  const expenses: TripExpenseRow[] = [];
+  const expense_splits: ExpenseSplitRow[] = [];
+
+  for (const spec of demoExpenseSpecs) {
+    const expenseId = crypto.randomUUID();
+    expenses.push({
+      id: expenseId,
+      trip_id: tripId,
+      day_id: spec.dayId,
+      place_block_id: null,
+      transit_segment_id: null,
+      title: spec.title,
+      category: spec.category,
+      paid_by_member_id: spec.paidBy,
+      amount_minor: spec.amountMinor,
+      currency: "JPY",
+      fx_rate_to_base: 1,
+      split_type: "equal",
+      expense_date: spec.date,
+      notes: spec.notes,
+      is_settlement: false,
+      receipt_photo_id: null,
+      created_by: ownerId,
+      created_at: now,
+      updated_at: now,
+    });
+
+    const computed = computeSplits(spec.amountMinor, "equal", participantInputs);
+    for (const s of computed) {
+      expense_splits.push({
+        id: crypto.randomUUID(),
+        trip_id: tripId,
+        expense_id: expenseId,
+        member_id: s.memberId,
+        share_amount_minor: s.shareAmountMinor,
+        share_value: s.shareValue,
+      });
+    }
+  }
+
   return {
     trip,
     destinations,
@@ -567,5 +719,8 @@ export function buildDemoJapanTripSeed(ownerId: string): DemoJapanTripSeed {
     place_blocks,
     timeline_items,
     transit_segments,
+    members,
+    expenses,
+    expense_splits,
   };
 }

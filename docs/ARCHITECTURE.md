@@ -7,16 +7,18 @@ Koto is designed as a **$0/month** full-stack editorial travel planner using Nex
 ```mermaid
 flowchart LR
   UI["Next.js App Router + React 19\n(Editorial Workspace, Timeline, MapLibre)"]
-  API["Next.js Route Handlers\n(/api/trips, /api/ingest, /api/transit, /api/share)"]
-  DB["Supabase PostgreSQL + RLS\n(10 Tables + Share RPCs + Transit Cache)"]
+  API["Next.js Route Handlers\n(/api/trips, /api/ingest, /api/transit, /api/share, /api/photos, /api/cloud)"]
+  DB["Supabase PostgreSQL + RLS\n(15 Tables + Share RPCs + Transit Cache)"]
   GEO["Photon / Nominatim\n(Zero-Key Geocoding)"]
   OSRM["OSRM Public Router\n(Foot / Driving Routes)"]
+  GDRIVE["User's Google Drive\n(drive.file Photo Vault)"]
   GEMINI["Optional Gemini API\n(Unstructured Text Fallback)"]
 
   UI <-->|HTTPS + Cookies| API
   API <-->|Supabase SSR + RLS| DB
   API -->|4s AbortController| GEO
   API -->|4s AbortController| OSRM
+  API <-->|AES-256-GCM OAuth| GDRIVE
   API -.->|Only if GEMINI_API_KEY set| GEMINI
 ```
 
@@ -75,3 +77,15 @@ To respect public OSRM rate limits and stay $0/month:
 2. Cache hits return immediately from Postgres with simplified GeoJSON geometry.
 3. Cache misses call OSRM with a **4-second `AbortController` timeout**.
 4. On timeout or network failure, Koto falls back to Haversine distance × `1.3` (`is_estimated_fallback: true`) and always provides a 1-click Google Maps directions deep link.
+
+## 7. Trip Members & Splitwise Settlement Engine (`src/lib/domain/splitEngine.ts`)
+
+- **Integer Minor-Unit Accounting**: All amounts are stored as `bigint` minor units (`amount_minor`, `share_amount_minor`) using a deterministic currency minor-factor table (`1` for zero-decimal currencies like `JPY`/`KRW`/`VND`; `100` for `INR`/`USD`/`EUR`/`GBP`/etc.) to eliminate floating-point rounding drift.
+- **Split Modes**: Supports `equal`, `exact`, `percentage`, and `shares` with largest-remainder distribution so `sum(shares) === amount_minor` is always preserved.
+- **Debt Simplification**: `simplifyDebts` runs a greedy two-pointer minimum cash-flow algorithm across net member balances (supporting both `per_currency` and `base_currency` modes with `is_settlement` transfer entries).
+
+## 8. Personal Google Drive Auto-Folder Photo Vault (`src/lib/cloud/`)
+
+- **Zero-Cost Storage**: Photo binaries are never stored in Supabase Storage. Users connect their personal Google Drive via pure REST OAuth (`drive.file` + `userinfo.email`).
+- **Auto-Folder Chain**: `driveFolderService.ts` idempotently creates and caches `Koto Trips / {Trip Title} / {City Name | _Trip General} / {Place Block Title}` using `appProperties` and verifies cached folder IDs are not trashed.
+- **Direct Resumable Upload & Media Proxy**: Browsers upload directly to Google Drive via resumable `PUT` (with a `<= 4 MB` direct multipart fallback), then record lightweight metadata in `trip_photos`. Authorized viewers (including `/share/[token]` links) stream thumbnails and full-res images through `/api/photos/[photoId]/media` without making Drive files public.

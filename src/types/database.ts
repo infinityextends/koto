@@ -1,10 +1,14 @@
 import type {
   BookingStatus,
+  CloudConnectionStatus,
+  CloudProvider,
   CollaboratorRole,
+  ExpenseCategory,
   GeoJsonLineString,
   PlaceCategory,
   SharePermission,
   SourceLink,
+  SplitType,
   TransitMode,
 } from "./domain";
 
@@ -29,6 +33,7 @@ export interface TripRow {
   end_date: string | null;
   default_currency: string;
   is_archived: boolean;
+  drive_folder_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -45,6 +50,7 @@ export interface DestinationRow {
   center_lng: number | null;
   arrival_transit_summary: string | null;
   sort_key: string;
+  drive_folder_id?: string | null;
   created_at: string;
 }
 
@@ -81,6 +87,7 @@ export interface PlaceBlockRow {
   source_links: SourceLink[];
   tags: string[];
   notes: string | null;
+  drive_folder_id?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -140,5 +147,88 @@ export interface ShareLinkRow {
   expires_at: string | null;
   revoked_at: string | null;
   created_by: string;
+  created_at: string;
+}
+
+export interface TripMemberRow {
+  id: string;
+  trip_id: string;
+  user_id: string | null;
+  display_name: string;
+  email: string | null;
+  payment_handle: string | null;
+  avatar_color: string;
+  avatar_emoji: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface TripExpenseRow {
+  id: string;
+  trip_id: string;
+  day_id: string | null;
+  place_block_id: string | null;
+  transit_segment_id: string | null;
+  title: string;
+  category: ExpenseCategory;
+  paid_by_member_id: string;
+  amount_minor: number;
+  currency: string;
+  fx_rate_to_base: number;
+  split_type: SplitType;
+  expense_date: string;
+  notes: string | null;
+  is_settlement: boolean;
+  receipt_photo_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExpenseSplitRow {
+  id: string;
+  trip_id: string;
+  expense_id: string;
+  member_id: string;
+  share_amount_minor: number;
+  share_value: number | null;
+}
+
+export interface UserCloudConnectionRow {
+  id: string;
+  user_id: string;
+  provider: CloudProvider;
+  account_email: string;
+  account_name: string | null;
+  access_token_encrypted: string;
+  refresh_token_encrypted: string;
+  token_expires_at: string;
+  scopes: string[];
+  root_folder_id: string | null;
+  storage_used_bytes: number | null;
+  storage_limit_bytes: number | null;
+  status: CloudConnectionStatus;
+  verified_at: string;
+  updated_at: string;
+}
+
+export interface TripPhotoRow {
+  id: string;
+  trip_id: string;
+  destination_id: string | null;
+  day_id: string | null;
+  place_block_id: string | null;
+  owner_user_id: string;
+  drive_file_id: string;
+  drive_folder_id: string;
+  drive_web_view_link: string | null;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number | null;
+  width: number | null;
+  height: number | null;
+  caption: string | null;
+  taken_at: string | null;
+  is_cover: boolean;
   created_at: string;
 }
