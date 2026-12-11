@@ -154,6 +154,7 @@ export const UpdatePlaceBlockSchema = CreatePlaceBlockSchema.omit({
 }).partial();
 
 export const CreateTimelineItemSchema = z.object({
+  id: z.string().uuid().optional(),
   trip_id: z.string().uuid(),
   day_id: z.string().uuid(),
   block_id: z.string().uuid(),

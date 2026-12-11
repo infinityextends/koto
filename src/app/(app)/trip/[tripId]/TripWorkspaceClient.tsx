@@ -615,7 +615,7 @@ export function TripWorkspaceClient({
         label: `Add ${block.title} to Day ${targetDay.day_number}`,
         undo: async () => {
           updateDayInCache(dayId, () => prevSnapshot);
-          await fetch(`/api/timeline/${newItemId}`, { method: "DELETE" }).catch(
+          await fetch(`/api/timeline-items/${newItemId}`, { method: "DELETE" }).catch(
             () => undefined
           );
         },
@@ -625,7 +625,7 @@ export function TripWorkspaceClient({
             items: nextItems,
             transit_segments: reconciled.segments,
           }));
-          await fetch("/api/timeline", {
+          await fetch("/api/timeline-items", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -641,7 +641,7 @@ export function TripWorkspaceClient({
       });
 
       try {
-        await fetch("/api/timeline", {
+        await fetch("/api/timeline-items", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -703,7 +703,7 @@ export function TripWorkspaceClient({
       }));
 
       const persistOrder = async (itemsToPersist: TimelineItemWithBlock[]) => {
-        await fetch("/api/timeline/reorder", {
+        await fetch("/api/timeline-items/reorder", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -848,7 +848,7 @@ export function TripWorkspaceClient({
 
     await Promise.all(
       cascaded.map((it) =>
-        fetch(`/api/timeline/${it.id}`, {
+        fetch(`/api/timeline-items/${it.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ start_time: it.start_time }),
@@ -867,7 +867,7 @@ export function TripWorkspaceClient({
       ...d,
       items: d.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
     }));
-    await fetch(`/api/timeline/${itemId}`, {
+    await fetch(`/api/timeline-items/${itemId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
@@ -902,7 +902,7 @@ export function TripWorkspaceClient({
         })),
     });
 
-    await fetch(`/api/timeline/${itemId}`, { method: "DELETE" }).catch(
+    await fetch(`/api/timeline-items/${itemId}`, { method: "DELETE" }).catch(
       () => undefined
     );
   };
@@ -943,7 +943,7 @@ export function TripWorkspaceClient({
       transit_segments: destRec.segments,
     }));
 
-    await fetch(`/api/timeline/${itemId}`, {
+    await fetch(`/api/timeline-items/${itemId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ day_id: targetDayId, sort_key: nextSortKey }),

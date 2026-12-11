@@ -59,6 +59,7 @@ async function syncDayTransitSegments(
 export async function createTimelineItem(
   supabase: SupabaseClient,
   input: {
+    id?: string;
     trip_id: string;
     day_id: string;
     block_id: string;
@@ -72,6 +73,7 @@ export async function createTimelineItem(
   const { data, error } = await supabase
     .from("timeline_items")
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       trip_id: input.trip_id,
       day_id: input.day_id,
       block_id: input.block_id,

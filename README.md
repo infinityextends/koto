@@ -6,11 +6,13 @@
 
 ---
 
-## Demo Walkthrough
+## Demo Walkthrough (Full 1080p Tour)
 
-![Koto Demo Walkthrough](docs/assets/koto-demo.gif)
+![Koto Full-Tour Demo Walkthrough](docs/assets/koto-demo.gif)
 
-> Full-resolution HD video: [Watch `docs/assets/koto-demo.mp4`](docs/assets/koto-demo.mp4)
+> **1080p Full HD Video**: [Watch or Download `docs/assets/koto-demo.mp4`](https://github.com/infinityextends/koto/raw/main/docs/assets/koto-demo.mp4)
+>
+> **What's inside this 47-second tour**: Landing & Sign-In → New Trip (42 currencies) → 1-Click Demo Japan Trip → Day 1 Timeline Studio + Place Vault + Live Map side-by-side → Vault-to-Timeline scheduling & `Ctrl+Z` Undo → 4-Tier Collapsible Overview → Quick Ingest (`⌘K`) → **Expenses & Splits** (Splitwise debt simplification) → **Photos & Google Drive Vault** → Private Capability Sharing.
 
 ---
 
