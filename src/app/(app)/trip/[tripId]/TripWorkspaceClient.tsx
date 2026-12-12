@@ -1382,7 +1382,7 @@ export function TripWorkspaceClient({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-[#FAF9F5]">
+      <div className="flex min-h-[calc(100dvh-3.5rem)] lg:h-[calc(100vh-3.5rem)] flex-col bg-[#FAF9F5]">
         {/* Workspace Sub-header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E4DA] bg-[#FAF9F5] px-4 py-2.5 no-print">
           <div className="flex items-center gap-2 min-w-0">
@@ -1513,14 +1513,14 @@ export function TripWorkspaceClient({
           <div
             role="tablist"
             aria-label="Trip workspace sections"
-            className="inline-flex items-center gap-1 rounded-full border border-[#E8E4DA] bg-[#FAF9F5] p-0.5"
+            className="inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-full border border-[#E8E4DA] bg-[#FAF9F5] p-0.5"
           >
             <button
               type="button"
               role="tab"
               aria-selected={workspaceTab === "itinerary"}
               onClick={() => setWorkspaceTab("itinerary")}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-colors ${
                 workspaceTab === "itinerary"
                   ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
                   : "text-[#5C5952] hover:text-[#1F1E1C]"
@@ -1535,14 +1535,15 @@ export function TripWorkspaceClient({
               role="tab"
               aria-selected={workspaceTab === "splits"}
               onClick={() => setWorkspaceTab("splits")}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-colors ${
                 workspaceTab === "splits"
                   ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
                   : "text-[#5C5952] hover:text-[#1F1E1C]"
               }`}
             >
               <Receipt className="h-3.5 w-3.5 text-[#C96442]" strokeWidth={1.5} />
-              <span>Expenses &amp; Splits</span>
+              <span className="sm:hidden">Splits</span>
+              <span className="hidden sm:inline">Expenses &amp; Splits</span>
               <span className="rounded-full bg-[#F9EAE4] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#B55434]">
                 {activeMemberCount}
               </span>
@@ -1553,7 +1554,7 @@ export function TripWorkspaceClient({
               role="tab"
               aria-selected={workspaceTab === "photos"}
               onClick={() => setWorkspaceTab("photos")}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1 text-xs font-medium transition-colors ${
                 workspaceTab === "photos"
                   ? "bg-[#FFFFFF] text-[#1F1E1C] shadow-[0_1px_2px_rgba(31,30,28,0.06)]"
                   : "text-[#5C5952] hover:text-[#1F1E1C]"
@@ -1650,7 +1651,7 @@ export function TripWorkspaceClient({
         ) : (
         <>
         {/* 3-Pane Adaptive & Resizable Workspace */}
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 lg:overflow-hidden">
           {/* Left Pane: Collapsible Country -> City -> Day Tree Rail */}
           {!tripRailCollapsed && (
             <>

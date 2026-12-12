@@ -46,7 +46,7 @@ export function TimeGutter({ items, overlaps }: TimeGutterProps) {
   return (
     <div
       aria-label="Chronological time gutter"
-      className="relative flex w-[72px] shrink-0 flex-col items-end pr-3 pt-1 select-none"
+      className="relative flex w-[56px] sm:w-[72px] shrink-0 flex-col items-end pr-2 sm:pr-3 pt-1 select-none"
     >
       {/* Vertical dotted spine */}
       <div

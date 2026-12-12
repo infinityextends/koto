@@ -8,6 +8,7 @@ import type { ItineraryMapProps } from "@/types/contracts";
 
 const OPENFREEMAP_POSITRON = "https://tiles.openfreemap.org/styles/positron";
 const ROUTE_SOURCE_ID = "koto-day-route";
+const ROUTE_CASING_LAYER_ID = "koto-day-route-casing";
 const ROUTE_LAYER_ID = "koto-day-route-line";
 
 export function ItineraryMap({
@@ -168,6 +169,22 @@ export function ItineraryMap({
           data: { type: "FeatureCollection", features: [] },
         });
       }
+      if (!map.getLayer(ROUTE_CASING_LAYER_ID)) {
+        map.addLayer({
+          id: ROUTE_CASING_LAYER_ID,
+          type: "line",
+          source: ROUTE_SOURCE_ID,
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "#FFFFFF",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4.5, 12, 6, 16, 8],
+            "line-opacity": 0.92,
+          },
+        });
+      }
       if (!map.getLayer(ROUTE_LAYER_ID)) {
         map.addLayer({
           id: ROUTE_LAYER_ID,
@@ -179,9 +196,8 @@ export function ItineraryMap({
           },
           paint: {
             "line-color": "#C96442",
-            "line-width": 2.5,
-            "line-opacity": 0.78,
-            "line-dasharray": [2, 2],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.5, 12, 3.5, 16, 5],
+            "line-opacity": 0.92,
           },
         });
       }
@@ -229,46 +245,55 @@ export function ItineraryMap({
     markerElementsRef.current.clear();
 
     // Muted vault pins (rendered underneath)
+    // Root marker element MUST NOT have transition-transform/scale so MapLibre translate3d stays locked on zoom
     for (const block of vaultGeoBlocks) {
-      const el = document.createElement("button");
-      el.type = "button";
-      el.title = `${block.title} (Vault)`;
-      el.setAttribute("aria-label", `${block.title} in Place Vault`);
-      el.className =
-        "flex items-center justify-center rounded-full border transition-transform h-3 w-3 border-[#FFFFFF] bg-[#8C887E]/80 hover:scale-125";
+      const root = document.createElement("button");
+      root.type = "button";
+      root.title = `${block.title} (Vault)`;
+      root.setAttribute("aria-label", `${block.title} in Place Vault`);
+      root.className = "flex items-center justify-center p-1 cursor-pointer focus:outline-none";
 
-      el.addEventListener("mouseenter", () => onHoverBlock?.(block.id));
-      el.addEventListener("mouseleave", () => onHoverBlock?.(null));
-      el.addEventListener("click", () => onSelectBlock?.(block.id));
+      const dot = document.createElement("span");
+      dot.className =
+        "block rounded-full border transition-transform h-3 w-3 border-[#FFFFFF] bg-[#8C887E]/85 hover:scale-125";
+      root.appendChild(dot);
 
-      const marker = new maplibregl.Marker({ element: el })
+      root.addEventListener("mouseenter", () => onHoverBlock?.(block.id));
+      root.addEventListener("mouseleave", () => onHoverBlock?.(null));
+      root.addEventListener("click", () => onSelectBlock?.(block.id));
+
+      const marker = new maplibregl.Marker({ element: root, anchor: "center" })
         .setLngLat([block.lng as number, block.lat as number])
         .addTo(map);
       markersRef.current.push(marker);
-      markerElementsRef.current.set(block.id, { el, kind: "vault" });
+      markerElementsRef.current.set(block.id, { el: dot as unknown as HTMLButtonElement, kind: "vault" });
     }
 
     // Numbered terracotta day pins
     for (const { item, stopNumber } of dayGeoItems) {
       const block = item.block;
-      const el = document.createElement("button");
-      el.type = "button";
-      el.title = `${stopNumber}. ${block.title}`;
-      el.setAttribute("aria-label", `Stop ${stopNumber}: ${block.title}`);
-      el.textContent = String(stopNumber);
-      el.style.fontFamily = "var(--font-jetbrains-mono), monospace";
-      el.className =
-        "flex items-center justify-center rounded-full border-2 border-[#FFFFFF] text-[11px] font-semibold shadow-md transition-transform h-7 w-7 bg-[#C96442] text-[#FFFFFF] hover:scale-110 z-10";
+      const root = document.createElement("button");
+      root.type = "button";
+      root.title = `${stopNumber}. ${block.title}`;
+      root.setAttribute("aria-label", `Stop ${stopNumber}: ${block.title}`);
+      root.className = "flex items-center justify-center cursor-pointer z-10 focus:outline-none";
 
-      el.addEventListener("mouseenter", () => onHoverBlock?.(block.id));
-      el.addEventListener("mouseleave", () => onHoverBlock?.(null));
-      el.addEventListener("click", () => onSelectBlock?.(block.id));
+      const pin = document.createElement("span");
+      pin.textContent = String(stopNumber);
+      pin.style.fontFamily = "var(--font-jetbrains-mono), monospace";
+      pin.className =
+        "flex items-center justify-center rounded-full border-2 border-[#FFFFFF] text-[11px] font-semibold shadow-md transition-transform h-7 w-7 bg-[#C96442] text-[#FFFFFF] hover:scale-110";
+      root.appendChild(pin);
 
-      const marker = new maplibregl.Marker({ element: el })
+      root.addEventListener("mouseenter", () => onHoverBlock?.(block.id));
+      root.addEventListener("mouseleave", () => onHoverBlock?.(null));
+      root.addEventListener("click", () => onSelectBlock?.(block.id));
+
+      const marker = new maplibregl.Marker({ element: root, anchor: "center" })
         .setLngLat([block.lng as number, block.lat as number])
         .addTo(map);
       markersRef.current.push(marker);
-      markerElementsRef.current.set(block.id, { el, kind: "day" });
+      markerElementsRef.current.set(block.id, { el: pin as unknown as HTMLButtonElement, kind: "day" });
     }
   }, [dayGeoItems, vaultGeoBlocks, onHoverBlock, onSelectBlock]);
 
@@ -278,10 +303,10 @@ export function ItineraryMap({
       const isActive =
         hoveredBlockId === blockId || selectedBlockId === blockId;
       if (entry.kind === "vault") {
-        entry.el.className = `flex items-center justify-center rounded-full border transition-transform ${
+        entry.el.className = `block rounded-full border transition-transform ${
           isActive
             ? "h-4 w-4 scale-125 border-[#C96442] bg-[#F9EAE4] z-20"
-            : "h-3 w-3 border-[#FFFFFF] bg-[#8C887E]/80 hover:scale-125"
+            : "h-3 w-3 border-[#FFFFFF] bg-[#8C887E]/85 hover:scale-125"
         }`;
       } else {
         entry.el.className = `flex items-center justify-center rounded-full border-2 border-[#FFFFFF] text-[11px] font-semibold shadow-md transition-transform ${
@@ -321,7 +346,7 @@ export function ItineraryMap({
     >
       <div
         ref={containerRef}
-        className="h-full w-full"
+        className="h-full w-full touch-none"
         style={{ filter: "sepia(8%) saturate(92%)" }}
       />
 
